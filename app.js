@@ -1,153 +1,226 @@
-/* Calc à Mão — aplicação */
+/* Calc à Mão — aplicação
+ * A conta é uma árvore (editor.js). Cada símbolo escrito à mão é reconhecido e INSERIDO
+ * na árvore no lugar certo (linha principal, numerador, denominador, raiz, expoente);
+ * a folha é então redesenhada toda alinhada, sempre com espaço livre à direita.
+ */
 (function () {
   'use strict';
-  const VERSION = '1.0.0';
-  const WAIT_MS = 500;           // tempo para considerar que a pessoa terminou o símbolo
-  const MERGE_RECENT_MS = 1800;  // traço novo pode completar um símbolo recém-reconhecido
+  const VERSION = '1.1.0';
+  const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
+  const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
-  const STORE_KEY = 'calcmao.v1.folha';
+  const MARGIN = 28;
+  const STORE_KEY = 'calcmao.v2.conta';
 
   const $ = s => document.querySelector(s);
   const cv = $('#cv'), ctx = cv.getContext('2d');
   const sheet = $('#sheet');
   const elExpr = $('#expr'), elRes = $('#res'), elSub = $('#sub'), elTotal = $('#total');
+  const track = $('#hscroll'), thumb = $('#hthumb');
 
-  let symbols = [];      // {id, cls, x,y,w,h, strokes?, t, live?, fixed?}
-  let pending = [];      // traços aguardando reconhecimento
-  let current = null;    // traço em andamento
-  let activePointer = null;
-  let timer = null;
-  let nextId = 1;
-  let roles = {};        // id -> 'var' | 'mul'
+  const editor = new CalcEditor.Editor();
+  let L = { symbols: [], holes: [], caret: null, w: 0, asc: 0, desc: 0 };
+  let S = 56;                 // tamanho da fonte da diagramação
+  let W = 0, H = 0, DPR = 1;
+  let viewX = 0, contentW = 0;
+  let pending = [], current = null, activePointer = null, timer = null, settleTimer = null;
+  let roles = new Map();      // nó -> 'var' | 'mul'
   let undoStack = [];
   let lastGood = null;
-  let W = 0, H = 0, DPR = 1;
-  const editor = new CalcEditor.Editor();
-  let edOrigin = null;
-  let kbOpen = false;
-  let caretOn = true;
-  let holes = [], caret = null;
+  let kbOpen = false, caretOn = true;
+  let recent = null;          // último símbolo escrito à mão (para completar com mais traços)
+  const userHs = [];          // alturas dos dígitos escritos (para saber o "tamanho da letra")
 
   // ---------------- utilidades ----------------
-  const bbox = st => HandRec.bboxOf(st);
-  const refH = () => MathCore.refHeight(symbols.filter(s => !s.live)) || 56;
+  const bboxOf = st => HandRec.bboxOf(st);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const cx = b => b.x + b.w / 2;
+  const cyOf = b => b.y + b.h / 2;
+  function userH() {
+    if (!userHs.length) return Math.max(40, 0.72 * S * 1.4);
+    const a = userHs.slice().sort((x, y) => x - y); return a[Math.floor(a.length / 2)];
+  }
+  function noteUserH(h) { userHs.push(h); if (userHs.length > 15) userHs.shift(); }
   function snapshot() {
-    undoStack.push(JSON.stringify(symbols.map(stripSym)));
-    if (undoStack.length > 80) undoStack.shift();
+    undoStack.push(JSON.stringify(editor.toJSON()));
+    if (undoStack.length > 100) undoStack.shift();
     updateButtons();
   }
-  function stripSym(s) { const o = Object.assign({}, s); delete o.live; return o; }
-  function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(symbols.map(stripSym))); } catch (e) { /* armazenamento indisponível */ }
-  }
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(editor.toJSON())); } catch (e) { /* sem armazenamento */ } }
   function load() {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return;
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) {
-        symbols = arr.filter(s => s && typeof s.cls === 'string' && isFinite(s.x) && isFinite(s.y));
-        symbols.forEach(s => { s.t = 0; nextId = Math.max(nextId, (s.id | 0) + 1); });
-      }
-    } catch (e) { symbols = []; }
+    try { const raw = localStorage.getItem(STORE_KEY); if (raw) editor.load(JSON.parse(raw)); }
+    catch (e) { editor.reset(); }
+  }
+  function forEachNode(row, fn, depth) {
+    depth = depth || 0;
+    row.items.forEach(it => {
+      fn(it, row, depth);
+      CalcEditor.rowsOf(it).forEach(r => forEachNode(r, fn, depth + 1));
+    });
+  }
+  function allNodes() { const a = []; forEachNode(editor.root, n => a.push(n)); return a; }
+
+  // ---------------- diagramação ----------------
+  function visibleH() {
+    if (!kbOpen) return H;
+    const kp = $('#keypad').getBoundingClientRect(), sr = sheet.getBoundingClientRect();
+    return clamp(kp.top - sr.top, 120, H);
+  }
+  function relayout() {
+    const vh = visibleH() - 18; // deixa a barra de rolagem livre
+    let s = clamp(Math.min(vh * 0.1, W * 0.12), 30, 56);
+    let m = editor.measure(s);
+    const maxH = vh - 36;
+    if (m.asc + m.desc > maxH) { s = Math.max(14, s * maxH / (m.asc + m.desc)); m = editor.measure(s); }
+    const top = vh * 0.45 - (m.asc + m.desc) / 2;
+    const base = clamp(top + m.asc, m.asc + 14, vh - m.desc - 14);
+    S = s;
+    L = editor.layout(MARGIN, base, s);
+    // símbolos recém-escritos ficam onde a pessoa escreveu até a pausa (aí se alinham)
+    forEachNode(editor.root, n => { if (n._float && n._raw) n._box = Object.assign({}, n._raw); });
+    let right = MARGIN + L.w;
+    forEachNode(editor.root, n => { if (n._float && n._raw) right = Math.max(right, n._raw.x + n._raw.w); });
+    contentW = Math.max(W, right + 2.5 * s + W * 0.35);
+    viewX = clamp(viewX, 0, Math.max(0, contentW - W));
+    updateScrollbar();
+  }
+  function ensureVisible(box) {
+    if (!box) return;
+    const right = box.x + box.w + 2.2 * S, left = box.x - S;
+    if (right > viewX + W) viewX = right - W;
+    if (left < viewX) viewX = Math.max(0, left);
+    viewX = clamp(viewX, 0, Math.max(0, contentW - W));
+    updateScrollbar();
   }
 
-  // ---------------- canvas ----------------
+  // ---------------- barra de rolagem ----------------
+  function updateScrollbar() {
+    const tw = track.clientWidth || (W - 24);
+    const show = contentW > W + 1;
+    track.classList.toggle('on', show);
+    if (!show) return;
+    const tW = Math.max(40, tw * W / contentW);
+    const maxX = contentW - W;
+    thumb.style.width = tW + 'px';
+    thumb.style.transform = 'translateX(' + ((tw - tW) * (maxX ? viewX / maxX : 0)) + 'px)';
+  }
+  (function scrollbarEvents() {
+    let drag = null;
+    thumb.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      drag = { x: e.clientX, v: viewX }; thumb.setPointerCapture(e.pointerId); thumb.classList.add('drag');
+    });
+    thumb.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const tw = track.clientWidth, tW = thumb.offsetWidth;
+      const maxX = contentW - W;
+      viewX = clamp(drag.v + (e.clientX - drag.x) * (maxX / Math.max(1, tw - tW)), 0, maxX);
+      updateScrollbar(); draw();
+    });
+    const end = () => { drag = null; thumb.classList.remove('drag'); };
+    thumb.addEventListener('pointerup', end); thumb.addEventListener('pointercancel', end);
+    track.addEventListener('pointerdown', e => {
+      if (e.target === thumb) return;
+      const r = track.getBoundingClientRect();
+      const tW = thumb.offsetWidth;
+      const f = clamp((e.clientX - r.left - tW / 2) / Math.max(1, r.width - tW), 0, 1);
+      viewX = f * (contentW - W); updateScrollbar(); draw();
+    });
+    sheet.addEventListener('wheel', e => {
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (contentW <= W) return;
+      e.preventDefault();
+      viewX = clamp(viewX + d, 0, contentW - W); updateScrollbar(); draw();
+    }, { passive: false });
+  })();
+
+  // ---------------- desenho ----------------
   function resize() {
     const r = sheet.getBoundingClientRect();
     DPR = Math.min(3, window.devicePixelRatio || 1);
     W = r.width; H = r.height;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
-    if (kbOpen) relayoutTyped();
-    draw();
+    relayout(); draw();
   }
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-
   const metricCache = {};
   const fontStr = (f, px) => f.style + ' ' + f.weight + ' ' + px + 'px ' + f.family;
+  const FONT_NUM = { style: 'normal', weight: 500, family: '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' };
+  const FONT_VAR = { style: 'italic', weight: 500, family: '"Cambria Math", "STIX Two Math", Georgia, "Times New Roman", serif' };
   function inkMetrics(ch, font) {
     const key = font.family + font.style + '|' + ch;
     if (metricCache[key]) return metricCache[key];
     ctx.save(); ctx.font = fontStr(font, 100);
-    const m = ctx.measureText(ch);
-    ctx.restore();
-    const r = { l: m.actualBoundingBoxLeft || 0, r: m.actualBoundingBoxRight || 50, a: m.actualBoundingBoxAscent || 70, d: m.actualBoundingBoxDescent || 0 };
-    metricCache[key] = r;
-    return r;
+    const m = ctx.measureText(ch); ctx.restore();
+    return (metricCache[key] = { l: m.actualBoundingBoxLeft || 0, r: m.actualBoundingBoxRight || 50, a: m.actualBoundingBoxAscent || 70, d: m.actualBoundingBoxDescent || 0 });
   }
-  const FONT_NUM = { style: 'normal', weight: 500, family: '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' };
-  const FONT_VAR = { style: 'italic', weight: 500, family: '"Cambria Math", "STIX Two Math", Georgia, "Times New Roman", serif' };
-
-  function drawGlyph(ch, s, font, mode) {
+  function drawGlyph(ch, s, font, fit) {
     const m = inkMetrics(ch, font);
     const iw = Math.max(1, m.l + m.r), ih = Math.max(1, m.a + m.d);
-    let k = mode === 'fit' ? Math.min(s.h / ih, s.w / iw) : s.h / ih;
-    if (mode === 'h' && '023456789'.includes(ch)) k = Math.min(k, (s.w * 1.2 + 0.15 * s.h) / iw); // não invadir o vizinho
-    k = Math.max(k, 0.08);
-    const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    let k = fit ? Math.min(s.h / ih, s.w / iw) : s.h / ih;
+    k = Math.max(k, 0.05);
     ctx.font = fontStr(font, (100 * k).toFixed(2));
     ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
-    const X = cx - (m.r - m.l) / 2 * k;
-    const Y = cy + (m.a - m.d) / 2 * k;
-    ctx.fillText(ch, X, Y);
+    ctx.fillText(ch, cx(s) - (m.r - m.l) / 2 * k, cyOf(s) + (m.a - m.d) / 2 * k);
   }
-
   function drawGrid() {
     ctx.save();
+    const off = viewX % GRID;
     ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 0.5; x < W; x += GRID) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let x = 0.5 - off; x < W; x += GRID) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     for (let y = 0.5; y < H; y += GRID) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
     ctx.stroke();
     ctx.strokeStyle = css('--grid-strong');
     ctx.beginPath();
-    for (let x = 0.5; x < W; x += GRID * 5) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    const off5 = viewX % (GRID * 5);
+    for (let x = 0.5 - off5; x < W; x += GRID * 5) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     for (let y = 0.5; y < H; y += GRID * 5) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
     ctx.stroke();
     ctx.restore();
   }
-
   function drawSymbol(s, now) {
-    const age = now - (s.t || 0);
+    const n = s.node;
+    const age = now - ((n && n._t) || 0);
     ctx.save();
     const ink = css('--ink');
     ctx.fillStyle = ink; ctx.strokeStyle = ink;
     if (age < 260) ctx.globalAlpha = Math.max(0.15, age / 260);
-    const lw = Math.max(2, Math.min(5, refH() * 0.055));
+    const lw = Math.max(1.8, Math.min(4.5, S * 0.055 * (s.h > 0 && s.cls !== '-' && s.cls !== '√' ? 1 : 1)));
     ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     const c = s.cls;
     if (c === '-') {
-      const y = s.y + s.h / 2;
+      const y = cyOf(s);
       ctx.beginPath(); ctx.moveTo(s.x, y); ctx.lineTo(s.x + s.w, y); ctx.stroke();
     } else if (c === '=') {
-      const gap = Math.max(s.h, lw * 3);
-      const y0 = s.y + s.h / 2 - gap / 2, y1 = s.y + s.h / 2 + gap / 2;
+      const y0 = s.y, y1 = s.y + s.h;
       ctx.beginPath(); ctx.moveTo(s.x, y0); ctx.lineTo(s.x + s.w, y0); ctx.moveTo(s.x, y1); ctx.lineTo(s.x + s.w, y1); ctx.stroke();
     } else if (c === '√') {
-      const h = s.h, x = s.x, y = s.y;
-      const vx = x + Math.min(0.32 * h, 0.4 * s.w), tx = x + Math.min(0.5 * h, 0.6 * s.w);
+      const h = s.h, x = s.x, y = s.y, u = S * 0.6;
       ctx.beginPath();
-      ctx.moveTo(x, y + 0.6 * h);
-      ctx.lineTo(x + (vx - x) * 0.35, y + 0.52 * h);
-      ctx.lineTo(vx, y + h);
-      ctx.lineTo(tx, y);
-      ctx.lineTo(Math.max(tx + 4, x + s.w), y);
+      ctx.moveTo(x, y + 0.62 * h);
+      ctx.lineTo(x + 0.12 * u, y + 0.55 * h);
+      ctx.lineTo(x + 0.38 * u, y + h);
+      ctx.lineTo(x + 0.72 * u, y);
+      ctx.lineTo(x + s.w, y);
       ctx.stroke();
     } else if (c === '.' || c === ',' || c === '·') {
-      const r = Math.max(2.5, refH() * 0.06);
-      const cx = s.x + s.w / 2, cy = c === '·' ? s.y + s.h / 2 : s.y + s.h - r;
-      ctx.beginPath(); ctx.arc(cx, c === ',' ? s.y + r : cy, r, 0, Math.PI * 2); ctx.fill();
-      if (c === ',') { ctx.lineWidth = r * 0.9; ctx.beginPath(); ctx.moveTo(cx + r * 0.6, s.y + r * 1.4); ctx.quadraticCurveTo(cx + r * 0.4, s.y + r * 3.2, cx - r * 0.8, s.y + r * 4); ctx.stroke(); }
+      const r = Math.max(2, S * 0.055);
+      const X = cx(s);
+      if (c === '·') { ctx.beginPath(); ctx.arc(X, cyOf(s), r, 0, Math.PI * 2); ctx.fill(); }
+      else {
+        const Y = c === ',' ? s.y + r : s.y + s.h - r;
+        ctx.beginPath(); ctx.arc(X, Y, r, 0, Math.PI * 2); ctx.fill();
+        if (c === ',') { ctx.lineWidth = r * 0.9; ctx.beginPath(); ctx.moveTo(X + r * 0.6, Y + r * 0.4); ctx.quadraticCurveTo(X + r * 0.4, Y + r * 2.2, X - r * 0.8, Y + r * 3); ctx.stroke(); }
+      }
     } else if (c === 'x') {
-      if (roles[s.id] === 'mul') drawGlyph('×', s, FONT_NUM, 'fit');
-      else drawGlyph('x', s, FONT_VAR, 'fit');
-    } else if ('0123456789()'.includes(c)) drawGlyph(c, s, FONT_NUM, 'h');
-    else if (c === '+' || c === '×' || c === '÷' || c === '%' || c === ':' || c === '/') drawGlyph(c, s, FONT_NUM, c === '/' ? 'h' : 'fit');
-    else drawGlyph(c, s, FONT_NUM, 'h');
+      if (roles.get(n) === 'mul') drawGlyph('×', { x: s.x, y: s.y - 0.08 * S, w: s.w, h: s.h }, FONT_NUM, true);
+      else drawGlyph('x', s, FONT_VAR, true);
+    } else if (c === '+' || c === '×' || c === '÷' || c === '%' || c === ':') drawGlyph(c, s, FONT_NUM, true);
+    else drawGlyph(c, s, FONT_NUM, false);
     ctx.restore();
   }
-
   function drawStroke(st, color) {
     if (!st.length) return;
     ctx.save();
@@ -155,36 +228,42 @@
     ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0].x, st[0].y, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.restore(); return; }
     ctx.beginPath(); ctx.moveTo(st[0].x, st[0].y);
-    for (let i = 1; i < st.length - 1; i++) {
-      const mx = (st[i].x + st[i + 1].x) / 2, my = (st[i].y + st[i + 1].y) / 2;
-      ctx.quadraticCurveTo(st[i].x, st[i].y, mx, my);
-    }
+    for (let i = 1; i < st.length - 1; i++) ctx.quadraticCurveTo(st[i].x, st[i].y, (st[i].x + st[i + 1].x) / 2, (st[i].y + st[i + 1].y) / 2);
     ctx.lineTo(st[st.length - 1].x, st[st.length - 1].y);
     ctx.stroke(); ctx.restore();
   }
-
   let rafPending = false;
-  function draw() {
-    if (rafPending) return;
-    rafPending = true;
-    requestAnimationFrame(() => { rafPending = false; paint(); });
-  }
+  function draw() { if (rafPending) return; rafPending = true; requestAnimationFrame(() => { rafPending = false; paint(); }); }
   function paint() {
     const now = performance.now();
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     drawGrid();
+    ctx.setTransform(DPR, 0, 0, DPR, -viewX * DPR, 0);
+    // caixas vazias (onde escrever)
+    ctx.save();
+    ctx.strokeStyle = css('--accent'); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4; ctx.globalAlpha = 0.55;
+    for (const h of L.holes) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(h.x, h.y, h.w, h.h, 4) : ctx.rect(h.x, h.y, h.w, h.h); ctx.stroke(); }
+    ctx.restore();
     let anim = false;
-    for (const s of symbols) { drawSymbol(s, now); if (now - (s.t || 0) < 260) anim = true; }
-    if (kbOpen) {
-      ctx.save();
-      ctx.strokeStyle = css('--accent'); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.globalAlpha = 0.6;
-      for (const h of holes) { ctx.strokeRect(h.x, h.y, h.w, h.h); }
-      ctx.restore();
-      if (caret && caretOn) {
-        ctx.save(); ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(caret.x, caret.top); ctx.lineTo(caret.x, caret.bot); ctx.stroke(); ctx.restore();
-      }
+    for (const s of L.symbols) {
+      if (s.node && s.node._float) continue;
+      drawSymbol(s, now); if (s.node && now - (s.node._t || 0) < 260) anim = true;
+    }
+    forEachNode(editor.root, n => {
+      if (!n._float || !n._raw || n.t !== 'ch') return;
+      const r = n._raw;
+      const fs = { cls: n.c, node: n, x: r.x, y: r.y, w: r.w, h: r.h };
+      if (n.c === '-') { fs.y = r.y + r.h / 2 - 1; fs.h = 2; }
+      else if (n.c === '=') { fs.h = Math.max(r.h, 8); }
+      else if (n.c === '.' || n.c === ',' || n.c === '·') { fs.y = r.y + r.h / 2 - S * 0.06; fs.h = S * 0.12; fs.x = r.x + r.w / 2 - S * 0.06; fs.w = S * 0.12; }
+      else if (/[0-9()]/.test(n.c)) { /* mantém */ }
+      else { const m = Math.max(r.w, r.h); fs.x = r.x + r.w / 2 - m / 2; fs.y = r.y + r.h / 2 - m / 2; fs.w = fs.h = m; }
+      drawSymbol(fs, now); if (now - (n._t || 0) < 260) anim = true;
+    });
+    if (kbOpen && L.caret && caretOn) {
+      ctx.save(); ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(L.caret.x, L.caret.top); ctx.lineTo(L.caret.x, L.caret.bot); ctx.stroke(); ctx.restore();
     }
     const pc = css('--pen');
     for (const st of pending) drawStroke(st, pc);
@@ -193,22 +272,21 @@
   }
 
   // ---------------- entrada por toque/caneta ----------------
-  function ptOf(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function ptOf(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left + viewX, y: e.clientY - r.top }; }
   cv.addEventListener('pointerdown', e => {
     if (activePointer !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     activePointer = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
-    if (editorLiveCount()) freezeTyped();
-    clearTimeout(timer);
+    clearTimeout(timer); clearTimeout(settleTimer);
     current = [ptOf(e)];
     draw();
   });
   cv.addEventListener('pointermove', e => {
     if (e.pointerId !== activePointer || !current) return;
     e.preventDefault();
-    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const ev of (evs.length ? evs : [e])) {
       const p = ptOf(ev), l = current[current.length - 1];
       if (Math.abs(p.x - l.x) + Math.abs(p.y - l.y) >= 1) current.push(p);
@@ -220,8 +298,7 @@
     activePointer = null;
     if (current) {
       if (current.length === 1) current.push({ x: current[0].x + 0.5, y: current[0].y + 0.5 });
-      pending.push(current);
-      current = null;
+      pending.push(current); current = null;
     }
     clearTimeout(timer);
     timer = setTimeout(processPending, WAIT_MS);
@@ -230,243 +307,431 @@
   cv.addEventListener('pointerup', endStroke);
   cv.addEventListener('pointercancel', endStroke);
 
-  // ---------------- reconhecimento ----------------
-  function symPoints(s) {
-    if (s.strokes && s.strokes.length) { const a = []; s.strokes.forEach(st => st.forEach(p => a.push(p))); return a; }
-    const a = []; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) a.push({ x: s.x + s.w * i / 4, y: s.y + s.h * j / 4 });
-    return a;
-  }
-  function scribbleHits(st) {
-    const b = bbox([st]); const pad = 6;
-    const inB = p => p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad;
-    return symbols.filter(s => { const pts = symPoints(s); const k = pts.filter(inB).length; return k / pts.length >= 0.4; });
-  }
-  function strikeHits(st, rh) {
-    const li = HandRec.lineInfo(st);
-    if (li.ang > 25) return [];
-    const b = bbox([st]);
-    const a = st[0], z = st[st.length - 1];
-    const yAt = x => a.y + (z.y - a.y) * ((x - a.x) / ((z.x - a.x) || 1));
-    return symbols.filter(s => {
-      if (s.cls === '-' || s.cls === '=' || s.cls === '√' || s.h < 0.4 * rh) return false;
-      const cx = s.x + s.w / 2;
-      if (cx < b.x || cx > b.x + b.w) return false;
-      const cover = Math.min(b.x + b.w, s.x + s.w) - Math.max(b.x, s.x);
-      if (cover < 0.6 * Math.max(s.w, 0.3 * s.h)) return false;
-      const y = yAt(cx);
-      return y > s.y + 0.25 * s.h && y < s.y + 0.75 * s.h;
-    });
-  }
-  function strokesClose(a, b) {
-    const pad = 4;
+  // ---------------- agrupamento dos traços ----------------
+  function strokesClose(a, b, pad) {
     return !(a.x > b.x + b.w + pad || b.x > a.x + a.w + pad || a.y > b.y + b.h + pad || b.y > a.y + a.h + pad);
   }
-
-  // regra para juntar dois traços/blocos no mesmo símbolo
   function shouldMerge(sa, sb, rh) {
-    const A = bbox(sa), B = bbox(sb);
+    const A = bboxOf(sa), B = bboxOf(sb);
     const one = arr => arr.length === 1 ? arr[0] : null;
     const la = one(sa), lb = one(sb);
     const hA = la && HandRec.isHLine(la, rh), hB = lb && HandRec.isHLine(lb, rh);
-    const tinyA = Math.max(A.w, A.h) < 0.26 * rh, tinyB = Math.max(B.w, B.h) < 0.26 * rh;
-    const cxA = A.x + A.w / 2, cxB = B.x + B.w / 2;
+    // "miúdo" é relativo: num expoente pequeno, um tracinho não é ponto
+    const tinyA = Math.max(A.w, A.h) < 0.26 * Math.max(0.5 * rh, Math.min(rh, Math.max(B.w, B.h)));
+    const tinyB = Math.max(B.w, B.h) < 0.26 * Math.max(0.5 * rh, Math.min(rh, Math.max(A.w, A.h)));
     const radA = la && HandRec.radicalInfo(la), radB = lb && HandRec.radicalInfo(lb);
     if ((radA && radA.bar > 0.3 * A.h) || (radB && radB.bar > 0.3 * B.h)) return false;
-    // "=": duas linhas parecidas, empilhadas
-    if (hA && hB) {
-      const r = A.w / (B.w || 1);
-      const gap = Math.abs((A.y + A.h / 2) - (B.y + B.h / 2));
-      const xin = (cxA > B.x - 0.2 * B.w && cxA < B.x + 1.2 * B.w) || (cxB > A.x - 0.2 * A.w && cxB < A.x + 1.2 * A.w);
+    if (hA && hB) { // "="
+      const r = A.w / (B.w || 1), gap = Math.abs(cyOf(A) - cyOf(B));
+      const xin = (cx(A) > B.x - 0.2 * B.w && cx(A) < B.x + 1.2 * B.w) || (cx(B) > A.x - 0.2 * A.w && cx(B) < A.x + 1.2 * A.w);
       return r > 0.45 && r < 2.2 && xin && gap < 0.75 * Math.max(A.w, B.w) && gap < 0.7 * rh;
     }
-    // "÷": linha + ponto acima/abaixo
-    if ((hA && tinyB) || (hB && tinyA)) {
-      const L = hA ? A : B, D = hA ? B : A;
-      const dcx = D.x + D.w / 2, dcy = D.y + D.h / 2;
-      return dcx > L.x && dcx < L.x + L.w && Math.abs(dcy - (L.y + L.h / 2)) < Math.min(0.6 * L.w, 0.5 * rh);
+    if ((hA && tinyB) || (hB && tinyA)) { // "÷"
+      const Lb = hA ? A : B, D = hA ? B : A;
+      return cx(D) > Lb.x && cx(D) < Lb.x + Lb.w && Math.abs(cyOf(D) - cyOf(Lb)) < Math.min(0.6 * Lb.w, 0.5 * rh);
     }
-    // ":" dois pontos
-    if (tinyA && tinyB) {
-      return Math.abs(cxA - cxB) < 0.15 * rh && Math.abs((A.y + A.h / 2) - (B.y + B.h / 2)) < 0.45 * rh;
-    }
+    if (tinyA && tinyB) return Math.abs(cx(A) - cx(B)) < 0.15 * rh && Math.abs(cyOf(A) - cyOf(B)) < 0.45 * rh;
     if (tinyA || tinyB) return false;
-    // "%": bolinhas encostadas nas pontas do traço inclinado
-    if (la && lb) {
+    if (la && lb) { // "%": bolinhas nas pontas do traço inclinado
       const slA = HandRec.isLine(la, rh) && !hA, slB = HandRec.isLine(lb, rh) && !hB;
-      const loop = (st, bb) => { const a = st[0], z = st[st.length - 1]; return Math.hypot(a.x - z.x, a.y - z.y) < 0.35 * Math.max(bb.w, bb.h); };
+      const loop = (st, bb) => Math.hypot(st[0].x - st[st.length - 1].x, st[0].y - st[st.length - 1].y) < 0.35 * Math.max(bb.w, bb.h);
       if ((slA && loop(lb, B) && Math.max(B.w, B.h) < 0.6 * A.h) || (slB && loop(la, A) && Math.max(A.w, A.h) < 0.6 * B.h)) {
-        const pad = 0.15 * rh;
-        if (!(A.x > B.x + B.w + pad || B.x > A.x + A.w + pad || A.y > B.y + B.h + pad || B.y > A.y + A.h + pad)) return true;
+        if (strokesClose(A, B, 0.15 * rh)) return true;
       }
     }
-    if (!strokesClose(A, B)) return false;
-    // linha horizontal com outro traço: só junta se cruzar (+, 7 cortado) ou se for a "tampa" do 5
-    if (hA || hB) {
-      const L = hA ? A : B, O = hA ? B : A;
-      const ly = L.y + L.h / 2;
-      const crosses = ly > O.y + 0.15 * O.h && ly < O.y + 0.85 * O.h && (O.x + O.w / 2) > L.x - 0.1 * L.w && (O.x + O.w / 2) < L.x + 1.1 * L.w;
+    if (!strokesClose(A, B, 4)) return false;
+    if (hA || hB) { // linha com outro traço: cruza (+, 4, 7 cortado) ou é a tampa do 5
+      const Lb = hA ? A : B, O = hA ? B : A;
+      const ly = cyOf(Lb);
+      const crosses = ly > O.y + 0.15 * O.h && ly < O.y + 0.85 * O.h && cx(O) > Lb.x - 0.1 * Lb.w && cx(O) < Lb.x + 1.1 * Lb.w;
       if (crosses) return true;
-      const capOf5 = L.w <= 1.35 * O.w && Math.abs(L.x - O.x) < 0.35 * O.w && ly < O.y + 0.2 * O.h && L.w > 0.25 * O.w;
-      return capOf5;
+      // base do "1": tracinho encostado no pé do traço vertical
+      if (Math.abs(ly - (O.y + O.h)) < 0.15 * O.h + 4 && cx(O) > Lb.x && cx(O) < Lb.x + Lb.w && Lb.w < 0.9 * O.h && O.h > 1.6 * O.w) return true;
+      return Lb.w <= 1.35 * O.w && Math.abs(Lb.x - O.x) < 0.35 * O.w && ly < O.y + 0.2 * O.h && Lb.w > 0.25 * O.w;
     }
-    // caso geral: sobreposição horizontal significativa
     const ov = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x);
     const narrow = A.w < B.w ? A : B, wide = narrow === A ? B : A;
-    const ncx = narrow.x + narrow.w / 2;
-    const centerIn = ncx > wide.x + 0.04 * wide.w && ncx < wide.x + 0.96 * wide.w;
+    const centerIn = cx(narrow) > wide.x + 0.04 * wide.w && cx(narrow) < wide.x + 0.96 * wide.w;
     return centerIn || ov > 0.35 * Math.max(4, narrow.w);
   }
-
   function groupStrokes(strokes, rh) {
     const n = strokes.length, par = strokes.map((_, i) => i);
     const find = i => (par[i] === i ? i : (par[i] = find(par[i])));
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      if (find(i) === find(j)) continue;
-      if (shouldMerge([strokes[i]], [strokes[j]], rh)) par[find(j)] = find(i);
+      if (find(i) !== find(j) && shouldMerge([strokes[i]], [strokes[j]], rh)) par[find(j)] = find(i);
     }
-    const g = {};
-    strokes.forEach((s, i) => { const r = find(i); (g[r] = g[r] || []).push(s); });
-    return Object.values(g);
-  }
-
-  function classifyGroup(strokes, rh) {
-    const r = HandRec.classify(strokes, { refH: rh });
-    let cls = r.cls;
-    if (cls === '.' || cls === ',') {
-      // ponto no meio da linha = multiplicação
-      const b = bbox(strokes); const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      const nb = symbols.filter(s => !s.live && s.cls !== '.' && s.cls !== ',' && Math.abs((s.x + s.w / 2) - cx) < 2.2 * rh && cy > s.y - 0.3 * s.h && cy < s.y + s.h * 1.3)
-        .sort((a, b2) => Math.abs(a.x + a.w / 2 - cx) - Math.abs(b2.x + b2.w / 2 - cx))[0];
-      if (nb && '0123456789x)'.includes(nb.cls)) {
-        const rel = (cy - nb.y) / nb.h;
-        if (rel > 0.28 && rel < 0.68) cls = '·';
+    let groups = Object.values(strokes.reduce((g, s, i) => { const r = find(i); (g[r] = g[r] || []).push(s); return g; }, {}));
+    // "x" cursivo feito com dois arcos de costas: ")("
+    for (let i = 0; i < groups.length; i++) for (let j = 0; j < groups.length; j++) {
+      if (i === j || groups[i].length !== 1 || groups[j].length !== 1) continue;
+      const A = bboxOf(groups[i]), B = bboxOf(groups[j]);
+      if (B.x < A.x || A.h > 0.85 * rh || B.h > 0.85 * rh || A.h < 0.25 * rh) continue;
+      const r = A.h / (B.h || 1);
+      if (r < 0.7 || r > 1.4 || B.x - (A.x + A.w) > 0.35 * Math.max(A.h, B.h) || Math.abs(cyOf(A) - cyOf(B)) > 0.3 * A.h) continue;
+      if (HandRec.classify(groups[i], { refH: rh }).cls === ')' && HandRec.classify(groups[j], { refH: rh }).cls === '(') {
+        groups[i] = groups[i].concat(groups[j]); groups.splice(j, 1); i = -1; break;
       }
     }
-    return { cls, conf: r.conf == null ? 1 : r.conf };
+    // grupos encostados: a rede decide se formam um símbolo só (ex.: 4 com a perna encostada)
+    let changed = true;
+    while (changed && groups.length > 1) {
+      changed = false;
+      for (let i = 0; i < groups.length && !changed; i++) for (let j = i + 1; j < groups.length && !changed; j++) {
+        const A = bboxOf(groups[i]), B = bboxOf(groups[j]);
+        const capLike = (g, O) => g.length === 1 && HandRec.isHLine(g[0], rh) && bboxOf(g).y < O.y + 0.25 * O.h && bboxOf(g).y > O.y - 0.3 * O.h;
+        const pad = (capLike(groups[i], B) || capLike(groups[j], A)) ? 0.25 * rh : 0.06 * rh;
+        if (!strokesClose(A, B, pad)) continue;
+        if (Math.max(A.w, A.h) < 0.26 * rh || Math.max(B.w, B.h) < 0.26 * rh) continue;
+        const comb = groups[i].concat(groups[j]);
+        const rc = HandRec.classify(comb, { refH: rh });
+        if (!/[0-9+%x]/.test(rc.cls) || rc.conf < 0.85) continue;
+        const ra = HandRec.classify(groups[i], { refH: rh }), rb = HandRec.classify(groups[j], { refH: rh });
+        if (rc.conf >= Math.min(ra.conf, rb.conf)) { groups[i] = comb; groups.splice(j, 1); changed = true; }
+      }
+    }
+    return groups;
+  }
+  function classifyGroup(strokes, rh) {
+    const r = HandRec.classify(strokes, { refH: rh });
+    return { cls: r.cls, conf: r.conf == null ? 1 : r.conf };
   }
 
-  function makeSym(cls, strokes, extra) {
-    const b = bbox(strokes);
-    const s = Object.assign({ id: nextId++, cls, x: b.x, y: b.y, w: b.w, h: b.h, strokes: strokes.map(st => st.map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }))), t: performance.now() }, extra || {});
-    if (cls === '.' || cls === ',' || cls === '·') { const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 }; const r = Math.max(3, b.w / 2, b.h / 2); s.x = c.x - r; s.y = c.y - r; s.w = s.h = 2 * r; }
-    if (cls === '-') { const c = b.y + b.h / 2; s.y = c - 1; s.h = 2; }
-    return s;
+  // ---------------- apagar (rabisco / risco) ----------------
+  function boxPoints(s) { const a = []; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) a.push({ x: s.x + s.w * i / 4, y: s.y + Math.max(s.h, 2) * j / 4 - (s.h < 2 ? 1 : 0) }); return a; }
+  function scribbleHits(st) {
+    const b = bboxOf([st]); const pad = 6;
+    const inB = p => p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad;
+    return L.symbols.filter(s => { const pts = boxPoints(s); return pts.filter(inB).length / pts.length >= 0.4; }).map(s => s.node);
+  }
+  function strikeHits(st) {
+    const li = HandRec.lineInfo(st);
+    if (li.ang > 25) return [];
+    const b = bboxOf([st]); const a = st[0], z = st[st.length - 1];
+    const yAt = x => a.y + (z.y - a.y) * ((x - a.x) / ((z.x - a.x) || 1));
+    return L.symbols.filter(s => {
+      if (s.cls === '-' || s.cls === '=' || s.cls === '√' || s.cls === '.' || s.cls === ',' || s.cls === '·') return false;
+      const X = cx(s);
+      if (X < b.x || X > b.x + b.w) return false;
+      const cover = Math.min(b.x + b.w, s.x + s.w) - Math.max(b.x, s.x);
+      if (cover < 0.6 * s.w) return false;
+      const y = yAt(X);
+      return y > s.y + 0.22 * s.h && y < s.y + 0.78 * s.h;
+    }).map(s => s.node);
+  }
+  function deleteNodes(nodes) {
+    const uniq = [...new Set(nodes)].filter(Boolean);
+    uniq.filter(n => n.t === 'ch').forEach(n => editor.removeNode(n));
+    uniq.filter(n => n.t !== 'ch').forEach(n => editor.removeNode(n));
   }
 
+  // ---------------- inserir símbolo escrito na árvore ----------------
+  const isOperandEnd = n => n && (n.t === 'frac' || n.t === 'sqrt' || (n.t === 'ch' && /[0-9x)%]/.test(n.c)));
+  function boxOf(n) {
+    if (n.t === 'sup' && n.body.items.length) {
+      const bs = n.body.items.map(boxOf);
+      const x0 = Math.min(...bs.map(b => b.x)), y0 = Math.min(...bs.map(b => b.y));
+      const x1 = Math.max(...bs.map(b => b.x + b.w)), y1 = Math.max(...bs.map(b => b.y + b.h));
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    return n._box || { x: 0, y: 0, w: 0, h: 0 };
+  }
+  function regionFor(pt) {
+    const s = S;
+    let best = null;
+    const consider = (row, area) => { if (!best || area < best.area) best = { row, area }; };
+    for (const h of L.holes) {
+      const p = 0.35 * s;
+      if (pt.x > h.x - p && pt.x < h.x + h.w + p && pt.y > h.y - p && pt.y < h.y + h.h + p) consider(h.row, h.w * h.h * 0.5);
+    }
+    forEachNode(editor.root, n => {
+      const b = n._box; if (!b) return;
+      if (n.t === 'frac') {
+        const x0 = b.x - 0.15 * s, x1 = b.x + b.w + 0.15 * s;
+        if (pt.x < x0 || pt.x > x1) return;
+        const nb = n.num._box, db = n.den._box;
+        if (pt.y < n._barY && pt.y > (nb ? nb.y : b.y) - 0.6 * s) consider(n.num, (x1 - x0) * (n._barY - b.y + 0.6 * s));
+        if (pt.y > n._barY && pt.y < (db ? db.y + db.h : b.y + b.h) + 0.6 * s) consider(n.den, (x1 - x0) * (b.y + b.h - n._barY + 0.6 * s));
+      } else if (n.t === 'sqrt') {
+        const rad = L.symbols.find(q => q.node === n && q.cls === '√'); if (!rad) return;
+        const x0 = rad.x + 0.45 * s, x1 = rad.x + rad.w + 0.2 * s, y0 = rad.y - 0.3 * s, y1 = rad.y + rad.h + 0.3 * s;
+        if (pt.x > x0 && pt.x < x1 && pt.y > y0 && pt.y < y1) consider(n.body, (x1 - x0) * (y1 - y0));
+      }
+    });
+    return best ? best.row : editor.root;
+  }
+  function indexByX(row, x) {
+    let i = 0;
+    for (const it of row.items) { const b = boxOf(it); if (b.x + b.w / 2 < x) i++; else break; }
+    return i;
+  }
+  // caixa de referência do "número base" (o x minúsculo conta com a altura de um dígito)
+  function effBox(n) {
+    const b = boxOf(n);
+    if (n.t === 'ch' && n.c === 'x' && !n._float) { const dh = 0.72 * (b.s || S); if (b.h < dh) return { x: b.x, y: b.y + b.h - dh, w: b.w, h: dh }; }
+    return b;
+  }
+  function raisedOver(R, B, uh) {
+    if (!B) return false;
+    return (R.y + R.h) < B.y + 0.5 * B.h - 0.08 * uh && cyOf(R) < B.y + 0.2 * B.h &&
+      cyOf(R) > B.y - 1.6 * Math.max(B.h, uh) && R.x > B.x + 0.25 * B.w && R.x < B.x + B.w + 1.6 * uh &&
+      R.h < 0.85 * uh;
+  }
+  function setBox(node, R) {
+    node._box = { x: R.x, y: R.y, w: Math.max(R.w, 2), h: Math.max(R.h, 2) };
+    if (node.t === 'ch') { node._raw = Object.assign({}, node._box); node._float = true; }
+  }
+
+  function minusNodes() { return allNodes().filter(n => n.t === 'ch' && n.c === '-' && (n._sym || n._raw)); }
+  // caixa que a pessoa está vendo (flutuando onde escreveu, ou já alinhada)
+  function visBox(n) {
+    if (n._float && n._raw) { const r = n._raw; return n.c === '-' ? { x: r.x, y: r.y + r.h / 2 - 1, w: r.w, h: 2 } : r; }
+    return n._sym || n._box;
+  }
+
+  // tenta transformar "−" em fração quando algo é escrito em cima ou embaixo dele
+  function minusToFraction(R) {
+    for (const m of minusNodes()) {
+      const b = visBox(m), mcy = cyOf(b);
+      const tol = Math.max(0.3 * S, 0.25 * b.w);
+      if (cx(R) < b.x - tol || cx(R) > b.x + b.w + tol) continue;
+      const uh = userH();
+      const above = (R.y + R.h) < mcy - 0.04 * S && cyOf(R) < mcy - 0.3 * S && cyOf(R) > mcy - 2.4 * uh;
+      const below = R.y > mcy + 0.04 * S && cyOf(R) > mcy + 0.3 * S && cyOf(R) < mcy + 2.4 * uh;
+      if (!above && !below) continue;
+      const row = m.parentRow, i = row.items.indexOf(m);
+      const f = { t: 'frac' }; f.num = CalcEditor.newRow(f); f.den = CalcEditor.newRow(f);
+      row.items.splice(i, 1); editor.insertAt(row, i, f);
+      return { frac: f, row: above ? f.num : f.den, other: above ? f.den : f.num };
+    }
+    return null;
+  }
+  // traço horizontal embaixo (ou em cima) de números já escritos = barra de fração
+  function barToFraction(R) {
+    const uh = userH();
+    const x0 = R.x - 0.1 * S, x1 = R.x + R.w + 0.1 * S, by = cyOf(R);
+    const inSup = n => { let r = n.parentRow; while (r && r.parent) { if (r.parent.t === 'sup') return true; r = r.parent.parentRow; } return false; };
+    const rowBase = n => { const rb = n.parentRow && n.parentRow._box; return rb ? rb.base : (n._box.y + n._box.h); };
+    const cands = allNodes().filter(n => n._box && n.t !== 'sup' && !inSup(n) && cx(n._box) > x0 && cx(n._box) < x1 &&
+      (n._float ? by > n._box.y + 0.85 * n._box.h : true) && (by > rowBase(n) - 0.12 * (n._box.s || S) || by < n._box.y + 0.12 * (n._box.s || S)));
+    const tryDir = dir => {
+      const near = cands.filter(n => dir < 0 ? (n._box.y + n._box.h <= by + 0.15 * S && by - (n._box.y + n._box.h) < 1.2 * uh)
+        : (n._box.y >= by - 0.15 * S && n._box.y - by < 1.2 * uh));
+      if (!near.length) return null;
+      near.sort((a, b) => dir < 0 ? (by - a._box.y - a._box.h) - (by - b._box.y - b._box.h) : (a._box.y - by) - (b._box.y - by));
+      const row = near[0].parentRow;
+      const inRun = it => { const b = boxOf(it); return cx(b) > x0 && cx(b) < x1 && (dir < 0 ? b.y + b.h <= by + 0.15 * S : b.y >= by - 0.15 * S); };
+      let i0 = row.items.indexOf(near[0]), i1 = i0;
+      while (i0 > 0 && inRun(row.items[i0 - 1])) i0--;
+      while (i1 < row.items.length - 1 && inRun(row.items[i1 + 1])) i1++;
+      if (row.items.slice(i0, i1 + 1).some(it => it.t === 'ch' && it.c === '=')) return null;
+      const run = row.items.splice(i0, i1 - i0 + 1);
+      const f = { t: 'frac' }; f.num = CalcEditor.newRow(f); f.den = CalcEditor.newRow(f);
+      const target = dir < 0 ? f.num : f.den;
+      run.forEach(it => { it.parentRow = target; target.items.push(it); });
+      editor.insertAt(row, i0, f);
+      editor.setCursorIn(dir < 0 ? f.den : f.num, 0);
+      return f;
+    };
+    return tryDir(-1) || tryDir(1);
+  }
+  function hlineSpecial(R) {
+    // segunda linha do "=" desenhada devagar
+    for (const m of minusNodes()) {
+      const b = visBox(m);
+      const ov = Math.min(b.x + b.w, R.x + R.w) - Math.max(b.x, R.x);
+      const dy = Math.abs(cyOf(R) - cyOf(b));
+      if (ov > 0.4 * Math.min(b.w, R.w) && dy > 0.06 * S && dy < Math.max(0.75 * S, 0.5 * userH())) { m.c = '='; m._t = performance.now(); return { node: m }; }
+    }
+    // barra de uma raiz já existente
+    for (const n of allNodes()) {
+      if (n.t !== 'sqrt') continue;
+      const rad = L.symbols.find(q => q.node === n && q.cls === '√'); if (!rad) continue;
+      if (Math.abs(cyOf(R) - rad.y) < 0.3 * rad.h && R.x > rad.x + 0.3 * S && R.x < rad.x + rad.w + 0.5 * S) return { node: n, absorbed: true };
+    }
+    const f = barToFraction(R);
+    if (f) { f._t = performance.now(); return { node: f, structural: true }; }
+    return null;
+  }
+
+  function insertRaw(R) {
+    const now = performance.now();
+    const uh = userH();
+    if (R.cls === '-') {
+      const sp = hlineSpecial(R);
+      if (sp) return sp;
+    }
+    if (R.cls !== '-' && R.cls !== '√') {
+      const mf = minusToFraction(R);
+      if (mf) {
+        const node = { t: 'ch', c: R.cls, _t: now };
+        editor.insertAt(mf.row, 0, node); setBox(node, R);
+        editor.setCursorAfter(node);
+        return { node };
+      }
+    }
+    // linha onde o símbolo cai (principal, numerador, denominador, raiz...)
+    const anchor = R.cls === '√' ? { x: R.x + 0.15 * R.w, y: R.y + 0.7 * R.h } : { x: cx(R), y: cyOf(R) };
+    let row = regionFor(anchor);
+    let idx = indexByX(row, R.cls === '√' ? R.x : cx(R));
+    if (R.cls === '√') {
+      // conteúdo que ficou debaixo da raiz entra nela
+      const x0 = R.x + Math.min(0.4 * R.h, 0.5 * R.w), x1 = R.x + R.w + 0.1 * S;
+      const inside = it => { const b = boxOf(it); return cx(b) > x0 && cx(b) < x1 && cyOf(b) > R.y - 0.2 * R.h && cyOf(b) < R.y + R.h * 1.15; };
+      let i0 = idx, i1 = idx;
+      while (i1 < row.items.length && inside(row.items[i1])) i1++;
+      const node = { t: 'sqrt', idx: null, _t: now }; node.body = CalcEditor.newRow(node);
+      const run = row.items.splice(i0, i1 - i0);
+      run.forEach(it => { it.parentRow = node.body; node.body.items.push(it); });
+      editor.insertAt(row, i0, node); setBox(node, R);
+      if (run.length) editor.setCursorAfter(node); else editor.setCursorIn(node.body, 0);
+      return { node, structural: true };
+    }
+    // ponto no meio da altura = multiplicação
+    let c = R.cls;
+    const prev = row.items[idx - 1];
+    if ((c === '.' || c === ',') && prev && prev.t === 'ch' && /[0-9x)]/.test(prev.c)) {
+      const b = boxOf(prev); const rel = (cyOf(R) - b.y) / (b.h || 1);
+      if (rel > 0.22 && rel < 0.7) c = '·';
+    }
+    const node = { t: 'ch', c, _t: now };
+    // expoente: menor e mais alto, logo depois de um número
+    let base = prev, supNode = null;
+    if (prev && prev.t === 'sup') { supNode = prev; base = row.items[idx - 2]; }
+    const isOp = /[+\-×÷=%:·.,/)]/.test(c);
+    const bb = base ? effBox(base) : null;
+    const rowBase = row._box ? row._box.base : (bb ? bb.y + bb.h : 0);
+    // sinal (+, −...) só entra no expoente se estiver bem acima da linha da escrita
+    const startsExp = !isOp || (supNode && bb && (R.y + R.h) < Math.min(bb.y, rowBase - 0.9 * uh));
+    let raised = false;
+    if (startsExp && isOperandEnd(base)) {
+      if (supNode) { // continuar o expoente: alto em relação à base e perto do expoente atual
+        const sb = boxOf(supNode);
+        raised = (R.y + R.h) < bb.y + 0.5 * bb.h - 0.08 * uh && cyOf(R) < bb.y + 0.25 * bb.h && R.x < sb.x + sb.w + 1.2 * uh && R.h < 0.85 * uh;
+      } else raised = raisedOver(R, bb, uh);
+    }
+    if (raised) {
+      if (supNode) { editor.insertAt(supNode.body, supNode.body.items.length, node); }
+      else {
+        const sp = { t: 'sup', _t: now }; sp.body = CalcEditor.newRow(sp);
+        editor.insertAt(row, idx, sp); editor.insertAt(sp.body, 0, node);
+        setBox(sp, R);
+      }
+      setBox(node, R);
+      editor.setCursorAfter(node);
+      return { node };
+    }
+    // escrevendo de novo na altura normal depois de um expoente: continua na linha
+    editor.insertAt(row, idx, node); setBox(node, R);
+    editor.setCursorAfter(node);
+    return { node };
+  }
+
+  // ---------------- processamento dos traços ----------------
   function processPending() {
     timer = null;
     const strokes = pending; pending = [];
     if (!strokes.length) return;
-    const rh = refH();
+    const rh = userH();
+    const before = JSON.stringify(editor.toJSON());
     snapshot();
     let changed = false;
-    // 1) gestos de apagar (rabisco/borrão ou risco por cima)
+    // 1) apagar: rabisco ou risco por cima
     const keep = [];
     for (const st of strokes) {
       if (HandRec.isScribble(st)) {
         const hits = scribbleHits(st);
-        const sb = bbox([st]);
-        const pend = keep.filter(k => { const kb = bbox([k]); const cx = kb.x + kb.w / 2, cy = kb.y + kb.h / 2; return cx > sb.x - 6 && cx < sb.x + sb.w + 6 && cy > sb.y - 6 && cy < sb.y + sb.h + 6; });
+        const sb = bboxOf([st]);
+        const pend = keep.filter(k => { const kb = bboxOf([k]); return cx(kb) > sb.x - 6 && cx(kb) < sb.x + sb.w + 6 && cyOf(kb) > sb.y - 6 && cyOf(kb) < sb.y + sb.h + 6; });
         if (hits.length || pend.length) {
-          symbols = symbols.filter(s => !hits.includes(s));
-          pend.forEach(k => keep.splice(keep.indexOf(k), 1));
+          deleteNodes(hits); pend.forEach(k => keep.splice(keep.indexOf(k), 1));
           changed = true; continue;
         }
-        if (HandRec.reversals(st) >= 6) { changed = true; continue; } // rabisco solto: descarta
+        if (HandRec.reversals(st) >= 6) { changed = true; continue; }
       }
       if (HandRec.isLine(st, rh)) {
-        const hits = strikeHits(st, rh);
-        if (hits.length) { symbols = symbols.filter(s => !hits.includes(s)); changed = true; continue; }
+        const hits = strikeHits(st);
+        if (hits.length) { deleteNodes(hits); changed = true; continue; }
       }
       keep.push(st);
     }
-    // 2) agrupar em símbolos
+    // 2) completar o último símbolo (ex.: 4 feito devagar, "=" feito em dois tempos)
     let groups = groupStrokes(keep, rh);
-    // 3) completar símbolo recém-escrito (ex.: "-" + "|" = "+", "1" + "‾" = "7"...)
-    const now = performance.now();
-    groups = groups.map(g => {
-      const cand = symbols.filter(s => !s.live && s.strokes && s.strokes.length && now - s.t < MERGE_RECENT_MS + WAIT_MS && s.cls !== '√' && shouldMerge(s.strokes, g, rh));
-      if (cand.length === 1) {
-        const old = cand[0];
-        const comb = old.strokes.concat(g);
+    const reinsert = [];
+    if (recent && recent.node.t === 'ch' && recent.node._float && editor.contains(recent.node.parentRow)) {
+      const OB = bboxOf(recent.strokes);
+      const pad = 0.05 * rh;
+      const fracIn = (sts, B) => { let k = 0, n = 0; sts.forEach(st => st.forEach(p => { n++; if (p.x >= B.x - pad && p.x <= B.x + B.w + pad && p.y >= B.y - pad && p.y <= B.y + B.h + pad) k++; })); return n ? k / n : 0; };
+      const segX = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); };
+      const linesCross = (s1, s2) => s1.length === 1 && s2.length === 1 && HandRec.isLine(s1[0], rh) && HandRec.isLine(s2[0], rh) &&
+        segX(s1[0][0], s1[0][s1[0].length - 1], s2[0][0], s2[0][s2[0].length - 1]);
+      groups = groups.filter(g => {
+        const GB = bboxOf(g);
+        // só completa se o traço novo cair EM CIMA da tinta do símbolo anterior
+        if (!(Math.max(fracIn(g, OB), fracIn(recent.strokes, GB)) >= 0.35 || linesCross(recent.strokes, g))) return true;
+        const comb = recent.strokes.concat(g);
+        const CB = bboxOf(comb);
+        if (CB.h > Math.max(1.7 * OB.h, 1.1 * rh) || CB.w > Math.max(1.8 * OB.w, 1.1 * rh)) return true;
         const r = classifyGroup(comb, rh);
-        if (r.conf > 0.3) { symbols = symbols.filter(s => s !== old); return comb; }
-      }
-      return g;
-    });
-    // 4) classificar; grupo duvidoso é separado traço a traço
-    const created = [];
-    for (const g of groups) {
-      let r = classifyGroup(g, rh);
-      if (g.length > 1 && r.conf < 0.22) {
-        for (const st of g) { const r1 = classifyGroup([st], rh); created.push(makeSym(r1.cls, [st])); }
-        continue;
-      }
-      created.push(makeSym(r.cls, g));
+        if (r.conf > 0.7 && r.cls !== '√' && r.cls !== '-' && r.cls !== recent.node.c) {
+          // tira o símbolo antigo e recoloca o símbolo completo (ele pode mudar de lugar: ex. "6" no alto + perna = "4" na linha)
+          editor.removeNode(recent.node);
+          reinsert.push({ cls: r.cls, conf: r.conf, x: CB.x, y: CB.y, w: CB.w, h: CB.h, strokes: comb });
+          recent = null; changed = true; return false;
+        }
+        return true;
+      });
+      if (reinsert.length) editor.cleanup();
     }
-    // 5) raiz em dois traços: tique + barra que começa no alto à direita
-    const radCands = created.concat(symbols.filter(s => s.cls === '√' && now - s.t < MERGE_RECENT_MS + WAIT_MS));
-    for (const rad of radCands) {
-      if (rad.cls !== '√') continue;
-      const bar = created.find(s => s.cls === '-' && s !== rad && Math.abs(s.y - rad.y) < 0.35 * rad.h && s.x > rad.x + 0.25 * rad.w && s.x < rad.x + rad.w + 0.5 * rad.h);
-      if (bar) {
-        created.splice(created.indexOf(bar), 1);
-        const nx = Math.min(rad.x, bar.x), nr = Math.max(rad.x + rad.w, bar.x + bar.w);
-        const ny = Math.min(rad.y, bar.y), nb = Math.max(rad.y + rad.h, bar.y + bar.h);
-        rad.strokes = rad.strokes.concat(bar.strokes);
-        rad.x = nx; rad.w = nr - nx; rad.y = ny; rad.h = nb - ny;
+    // 3) reconhecer cada grupo e colocar na conta (da esquerda para a direita)
+    const raws = groups.map(g => {
+      const b = bboxOf(g);
+      const r = classifyGroup(g, rh);
+      return { cls: r.cls, conf: r.conf, x: b.x, y: b.y, w: b.w, h: b.h, strokes: g };
+    }).concat(reinsert).sort((a, b) => a.x - b.x);
+    let last = null;
+    if (window.__calcLog) window.__calcLog.push({ n: strokes.length, kept: keep.length, raws: raws.map(r => r.cls + '@' + Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.w) + 'x' + Math.round(r.h) + ' p' + (r.conf || 0).toFixed(2)) });
+    for (const R of raws) {
+      const res = insertRaw(R);
+      // aprende o tamanho da letra da pessoa (só dígitos na linha, não expoentes)
+      if (res && res.node && res.node.t === 'ch' && /[0-9]/.test(res.node.c) && !(res.node.parentRow.parent && res.node.parentRow.parent.t === 'sup') && R.h > 0.3 * rh) noteUserH(R.h);
+      if (res) {
+        changed = true;
+        if (!res.structural && !res.absorbed && res.node.t === 'ch') last = { node: res.node, strokes: R.strokes.map(st => st.slice()), ink: { x: R.x, y: R.y, w: R.w, h: R.h }, t: performance.now() };
+        else last = null;
       }
     }
-    if (created.length) { symbols.push(...created); changed = true; }
-    if (!changed) undoStack.pop();
-    afterChange();
+    recent = last;
+    editor.cleanup();
+    if (!changed || JSON.stringify(editor.toJSON()) === before) { undoStack.pop(); updateButtons(); }
+    afterChange(false);
+    // mantém espaço livre à direita enquanto a pessoa escreve
+    let fr = null;
+    forEachNode(editor.root, n => { if (n._float && n._raw && (!fr || n._raw.x + n._raw.w > fr.x + fr.w)) fr = n._raw; });
+    if (fr) { ensureVisible(fr); draw(); }
+    scheduleSettle();
   }
 
-  // ---------------- cálculo e painel de total ----------------
-  function stretchContainers(items) {
-    const walk = list => list.forEach(it => {
-      if (it.k === 'frac') {
-        walk(it.num); walk(it.den);
-        const bar = it.bar; if (bar.live) return;
-        const parts = [].concat(boxesOf(it.num), boxesOf(it.den));
-        if (!parts.length) return;
-        const x0 = Math.min(...parts.map(p => p.x)), x1 = Math.max(...parts.map(p => p.x + p.w));
-        if (x0 < bar.x) { bar.w += bar.x - x0 + 4; bar.x = x0 - 4; }
-        if (x1 > bar.x + bar.w) bar.w = x1 - bar.x + 4;
-      } else if (it.k === 'sqrt') {
-        walk(it.body); if (it.idx) walk(it.idx);
-        const r = it.rad; if (r.live) return;
-        const parts = boxesOf(it.body);
-        if (!parts.length) return;
-        const x1 = Math.max(...parts.map(p => p.x + p.w)), y0 = Math.min(...parts.map(p => p.y)), y1 = Math.max(...parts.map(p => p.y + p.h));
-        if (x1 + 6 > r.x + r.w) r.w = x1 + 6 - r.x;
-        if (y0 - 6 < r.y) { r.h += r.y - (y0 - 6); r.y = y0 - 6; }
-        if (y1 > r.y + r.h) r.h = y1 - r.y;
-      } else if (it.k === 'sup') walk(it.body);
-    });
-    walk(items);
+  function anyFloat() { let f = false; forEachNode(editor.root, n => { if (n._float) f = true; }); return f; }
+  function settle() {
+    clearTimeout(settleTimer); settleTimer = null;
+    if (pending.length || current) return;
+    if (!anyFloat()) return;
+    forEachNode(editor.root, n => { delete n._float; });
+    recent = null;
+    afterChange(true);
   }
-  function boxesOf(list) {
-    const out = [];
-    list.forEach(it => {
-      if (it.k === 'ch') out.push(it.sym);
-      else if (it.k === 'frac' || it.k === 'sqrt') out.push(it);
-      else if (it.k === 'sup') out.push(...boxesOf(it.body));
-    });
-    return out;
-  }
+  function scheduleSettle() { clearTimeout(settleTimer); settleTimer = setTimeout(settle, SETTLE_MS); }
 
+  // ---------------- cálculo e painel ----------------
   function recompute() {
     let r;
-    try { r = MathCore.compute(symbols); }
+    try { r = MathCore.computeItems(editor.items()); }
     catch (e) { r = { status: 'err', msg: 'não consegui ler a conta' }; console.error(e); }
-    roles = {};
-    if (r.roles) r.roles.forEach((v, k) => { roles[k.id] = v; });
-    if (r.items) stretchContainers(r.items);
+    roles = new Map();
+    if (r.roles) r.roles.forEach((v, sym) => { if (sym && sym.node) roles.set(sym.node, v); });
     showResult(r);
     return r;
   }
-
   function setPanel(expr, res, sub, state) {
     elExpr.textContent = expr; elRes.textContent = res; elSub.textContent = sub || '';
     elTotal.dataset.state = state || '';
@@ -502,113 +767,72 @@
       } else {
         sub = s.degree + 'º grau';
         if (!s.roots.length) { res = 'Sem raízes reais'; st = 'warn'; }
-        else res = s.roots.map((v, i) => 'x' + sub_i(i + 1) + ' = ' + F(v)).join('   ');
+        else res = s.roots.map((v, i) => 'x' + subIdx(i + 1) + ' = ' + F(v)).join('   ');
       }
     }
     lastGood = { expr: r.exprTxt, res };
     setPanel(r.exprTxt, res, sub, st);
   }
-  function sub_i(n) { return String(n).split('').map(d => '₀₁₂₃₄₅₆₇₈₉'[+d]).join(''); }
+  function subIdx(n) { return String(n).split('').map(d => '₀₁₂₃₄₅₆₇₈₉'[+d]).join(''); }
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 
-  function afterChange() {
-    document.body.classList.toggle('has-content', symbols.length > 0);
+  function afterChange(follow) {
+    relayout();
+    document.body.classList.toggle('has-content', !editor.isEmpty());
     recompute();
+    if (follow) {
+      const c = L.caret;
+      if (c) {
+        // depois de alinhar, mostra o fim da conta com espaço livre à direita
+        viewX = clamp(c.x + 1.2 * S - W, 0, Math.max(0, contentW - W));
+        ensureVisible({ x: c.x - 4, y: c.top, w: 8, h: c.bot - c.top });
+      }
+    }
     save();
     updateButtons();
     draw();
   }
 
-  // ---------------- modo teclado ----------------
-  function editorLiveCount() { return symbols.filter(s => s.live).length; }
-  function freezeTyped() {
-    symbols.forEach(s => { delete s.live; });
-    editor.reset(); edOrigin = null; holes = []; caret = null;
-  }
-  function visibleBottom() {
-    if (!kbOpen) return H;
-    const kp = $('#keypad').getBoundingClientRect(), sr = sheet.getBoundingClientRect();
-    return Math.max(120, kp.top - sr.top);
-  }
-  function computeOrigin() {
-    const frozen = symbols.filter(s => !s.live);
-    const vb = visibleBottom();
-    const size = Math.max(30, Math.min(72, (frozen.length ? refH() : 40) / 0.72));
-    if (!frozen.length) return { x: 24, base: Math.max(size * 1.4, Math.min(vb * 0.45, vb - size)), size };
-    const right = Math.max(...frozen.map(s => s.x + s.w));
-    const digits = frozen.filter(s => '0123456789'.includes(s.cls));
-    const last = (digits.length ? digits : frozen).reduce((a, b) => (a.x + a.w > b.x + b.w ? a : b));
-    let base = '0123456789'.includes(last.cls) ? last.y + last.h : last.y + last.h * 0.75;
-    if (base > vb - 10) base = Math.max(size * 1.4, vb - size * 0.6);
-    return { x: right + size * 0.25, base, size };
-  }
-  function relayoutTyped() {
-    symbols = symbols.filter(s => !s.live);
-    holes = []; caret = null;
-    if (!kbOpen && editor.isEmpty()) return;
-    if (!edOrigin) edOrigin = computeOrigin();
-    let size = edOrigin.size;
-    let L = editor.layout(edOrigin.x, edOrigin.base, size);
-    const avail = W - edOrigin.x - 12;
-    if (L.w > avail && avail > 60) { size = Math.max(18, size * avail / L.w); L = editor.layout(edOrigin.x, edOrigin.base, size); }
-    const t = performance.now() - 1000;
-    L.symbols.forEach(s => { s.id = nextId++; s.live = true; s.t = t; symbols.push(s); });
-    holes = L.holes; caret = L.caret;
-  }
+  // ---------------- teclado ----------------
   function pressKey(k) {
     if (pending.length) { clearTimeout(timer); processPending(); }
+    forEachNode(editor.root, n => { delete n._float; });
     if (k === 'clear') { clearAll(); return; }
     if (k === 'close') { setKeyboard(false); return; }
-    if (k === 'back' && editor.isEmpty()) {
-      // apaga o último símbolo da folha
-      const frozen = symbols.filter(s => !s.live);
-      if (!frozen.length) return;
-      snapshot();
-      const last = frozen.reduce((a, b) => ((b.t || 0) > (a.t || 0) || ((b.t || 0) === (a.t || 0) && b.x > a.x) ? b : a));
-      symbols = symbols.filter(s => s !== last);
-      edOrigin = null;
-      relayoutTyped(); afterChange();
-      return;
-    }
     snapshot();
     editor.key(k);
-    if (editor.isEmpty() && !['left', 'right', 'next'].includes(k)) edOrigin = null;
-    relayoutTyped();
+    recent = null;
+    if (!['pow', 'sq'].includes(k)) editor.cleanup();
     caretOn = true;
-    afterChange();
+    afterChange(true);
   }
   function setKeyboard(open) {
     kbOpen = open;
     document.documentElement.style.setProperty('--kbh', $('#keypad').offsetHeight + 'px');
     document.body.classList.toggle('kb-open', open);
     $('#kbBtn').setAttribute('aria-pressed', open ? 'true' : 'false');
-    if (!open) { freezeTyped(); }
-    else { if (pending.length) { clearTimeout(timer); processPending(); } edOrigin = null; }
-    setTimeout(() => { relayoutTyped(); afterChange(); }, 30);
+    if (open && pending.length) { clearTimeout(timer); processPending(); }
+    setTimeout(() => afterChange(true), 280);
+    afterChange(true);
   }
   setInterval(() => { if (kbOpen) { caretOn = !caretOn; draw(); } }, 530);
 
   // ---------------- ações ----------------
   function clearAll() {
-    if (!symbols.length && !pending.length) return;
+    if (editor.isEmpty() && !pending.length) return;
     snapshot();
-    symbols = []; pending = []; clearTimeout(timer);
-    editor.reset(); edOrigin = null;
-    if (kbOpen) relayoutTyped();
-    afterChange();
+    pending = []; clearTimeout(timer); recent = null;
+    editor.reset(); viewX = 0;
+    afterChange(false);
   }
   function undo() {
     if (!undoStack.length) return;
     const prev = JSON.parse(undoStack.pop());
-    pending = []; clearTimeout(timer);
-    editor.reset(); edOrigin = null;
-    symbols = prev; symbols.forEach(s => { s.t = 0; });
-    if (kbOpen) relayoutTyped();
-    afterChange();
+    pending = []; clearTimeout(timer); recent = null;
+    editor.load(prev);
+    afterChange(true);
   }
-  function updateButtons() {
-    $('#undoBtn').disabled = !undoStack.length;
-  }
+  function updateButtons() { $('#undoBtn').disabled = !undoStack.length; }
   function setTheme(dark) {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     $('#themeBtn').setAttribute('aria-pressed', dark ? 'true' : 'false');
@@ -628,19 +852,17 @@
     b.classList.add('down'); setTimeout(() => b.classList.remove('down'), 120);
     pressKey(b.dataset.k);
   });
-  // teclado físico
   window.addEventListener('keydown', e => {
     if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const map = { '*': '×', '/': '÷', '^': 'pow', 'Backspace': 'back', 'ArrowLeft': 'left', 'ArrowRight': 'right', 'Tab': 'next', 'Escape': 'close', 'Enter': '=', 'X': 'x', 'r': 'sqrt', 'R': 'sqrt', 'f': 'frac', 'F': 'frac' };
-    let k = map[e.key] || e.key;
+    const k = map[e.key] || e.key;
     if (!/^[0-9]$/.test(k) && !['+', '-', '×', '÷', '(', ')', '%', ',', '.', 'x', '=', 'pow', 'back', 'left', 'right', 'next', 'close', 'sqrt', 'frac'].includes(k)) return;
     e.preventDefault();
     if (k === 'close') { if (kbOpen) setKeyboard(false); return; }
     if (!kbOpen) setKeyboard(true);
-    setTimeout(() => pressKey(k), kbOpen ? 0 : 40);
+    pressKey(k);
   });
-
   window.addEventListener('resize', resize);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
@@ -648,17 +870,22 @@
   load();
   setTheme(false); // sempre começa no modo claro
   resize();
-  afterChange();
+  afterChange(true);
   undoStack = []; updateButtons();
   $('#ver').textContent = 'v' + VERSION;
-
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* offline indisponível */ });
-  }
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { /* sem offline */ });
 
   // gancho para testes automatizados
   window.__calc = {
-    get symbols() { return symbols; },
+    get symbols() { return L.symbols; },
+    get layout() { return L; },
+    get viewX() { return viewX; },
+    get contentW() { return contentW; },
+    get W() { return W; },
+    get S() { return S; },
+    get json() { return editor.toJSON(); },
+    get root() { return editor.root._box; },
+    get rootItems() { return editor.root.items.map(it => ({ t: it.t, c: it.c, box: it._box, vbox: boxOf(it) })); },
     get total() { return { expr: elExpr.textContent, res: elRes.textContent, sub: elSub.textContent, state: elTotal.dataset.state }; },
     flush() { clearTimeout(timer); processPending(); },
     clearAll, undo, pressKey, setKeyboard, VERSION

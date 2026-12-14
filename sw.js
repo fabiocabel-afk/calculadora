@@ -1,6 +1,6 @@
 /* Calc à Mão — service worker (funciona offline) */
-const CACHE = 'calcmao-v1.0.0';
-const FILES = ['./', 'index.html', 'app.js', 'recognizer.js', 'mathcore.js', 'editor.js', 'manifest.webmanifest',
+const CACHE = 'calcmao-v1.1.0';
+const FILES = ['./', 'index.html', 'app.js', 'model.js', 'recognizer.js', 'mathcore.js', 'editor.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -57,10 +57,16 @@
   #cv { position: absolute; inset: 0; touch-action: none; cursor: crosshair; display: block; }
   .hint { position: absolute; left: 0; right: 0; top: 38%; text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; opacity: .8; transition: opacity .3s; padding: 0 20px; }
   body.has-content .hint, body.kb-open .hint { opacity: 0; }
-  .kbfab { position: absolute; right: 12px; bottom: 12px; width: 54px; height: 54px; border-radius: 18px; border: 0; background: var(--roxo); color: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(100,42,144,.35); cursor: pointer; z-index: 3; transition: bottom .25s; }
+  .hscroll { position: absolute; left: 12px; right: 12px; bottom: 6px; height: 14px; border-radius: 7px; background: var(--grid-strong); z-index: 2; touch-action: none; display: none; }
+  .hscroll.on { display: block; }
+  .hthumb { position: absolute; left: 0; top: 2px; height: 10px; border-radius: 5px; background: var(--roxo); opacity: .55; cursor: grab; touch-action: none; }
+  [data-theme="dark"] .hthumb { background: var(--accent); }
+  .hthumb.drag, .hthumb:hover { opacity: .85; }
+  body.kb-open .hscroll { bottom: calc(var(--kbh) + 4px); }
+  .kbfab { position: absolute; right: 12px; bottom: 26px; width: 54px; height: 54px; border-radius: 18px; border: 0; background: var(--roxo); color: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(100,42,144,.35); cursor: pointer; z-index: 3; transition: bottom .25s; }
   .kbfab svg { width: 28px; height: 28px; fill: currentColor; }
   .kbfab[aria-pressed="true"] { background: var(--verde); color: #23310a; }
-  body.kb-open .kbfab { bottom: calc(var(--kbh) + 10px); }
+  body.kb-open .kbfab { bottom: calc(var(--kbh) + 24px); }
 
   .keypad { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--card); border-top: 1px solid var(--card-border); box-shadow: 0 -8px 30px rgba(40,10,60,.18); padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); transform: translateY(105%); transition: transform .25s ease; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 560px; margin: 0 auto; border-radius: 18px 18px 0 0; }
   body.kb-open .keypad { transform: translateY(0); }
@@ -106,7 +112,8 @@
 
   <main class="sheet" id="sheet">
     <canvas id="cv"></canvas>
-    <div class="hint">Escreva a conta com o dedo ou a caneta.<br>Risque ou rabisque um número para apagar.</div>
+    <div class="hint">Escreva a conta com o dedo ou a caneta — ela se arruma sozinha na linha.<br>Expoente: escreva pequeno, no alto à direita. Fração: traço embaixo do número.<br>Risque ou rabisque um número para apagar.</div>
+    <div class="hscroll" id="hscroll" aria-label="Rolar a folha para os lados"><div class="hthumb" id="hthumb"></div></div>
     <button class="kbfab" id="kbBtn" title="Teclado" aria-label="Abrir teclado" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM11 8h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zM7 13H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg></button>
   </main>
 
@@ -135,6 +142,7 @@
     <button class="fn" data-k="close" title="Fechar teclado" aria-label="Fechar teclado"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
   </div>
 
+  <script src="model.js"></script>
   <script src="recognizer.js"></script>
   <script src="mathcore.js"></script>
   <script src="editor.js"></script>

@@ -215,6 +215,98 @@
     return Object.keys(best).map(k => ({ cls: k, d: best[k] })).sort((a, b) => a.d - b.d);
   }
 
+
+  // ---------- rasterização 28x28 (mesmo formato do MNIST) ----------
+  function drawSegs(strokes, r) {
+    const img = new Float32Array(784);
+    const R = r + 0.5;
+    const seg = (a, b) => {
+      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x) - R - 1)), x1 = Math.min(27, Math.ceil(Math.max(a.x, b.x) + R + 1));
+      const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - R - 1)), y1 = Math.min(27, Math.ceil(Math.max(a.y, b.y) + R + 1));
+      const vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        let t = L2 > 1e-9 ? ((px - a.x) * vx + (py - a.y) * vy) / L2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const dx = px - (a.x + t * vx), dy = py - (a.y + t * vy);
+        const v = R - Math.sqrt(dx * dx + dy * dy);
+        if (v > 0) { const i = y * 28 + x; const w = v > 1 ? 1 : v; if (w > img[i]) img[i] = w; }
+      }
+    };
+    for (const st of strokes) {
+      if (st.length === 1) seg(st[0], st[0]);
+      for (let i = 1; i < st.length; i++) seg(st[i - 1], st[i]);
+    }
+    return img;
+  }
+  function raster(strokes, r) {
+    r = r == null ? 1.3 : r;
+    const b = bboxOf(strokes);
+    const s = Math.max(b.w, b.h, 1), k = 20 / s;
+    const ox = 14 - b.w * k / 2, oy = 14 - b.h * k / 2;
+    let pts = strokes.map(st => st.map(p => ({ x: (p.x - b.x) * k + ox, y: (p.y - b.y) * k + oy })));
+    let img = drawSegs(pts, r);
+    let m = 0, mx = 0, my = 0;
+    for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) { const v = img[y * 28 + x]; m += v; mx += v * (x + 0.5); my += v * (y + 0.5); }
+    if (m > 0) {
+      const dx = Math.max(-4, Math.min(4, 14 - mx / m)), dy = Math.max(-4, Math.min(4, 14 - my / m));
+      if (Math.abs(dx) + Math.abs(dy) > 0.25) { pts = pts.map(st => st.map(p => ({ x: p.x + dx, y: p.y + dy }))); img = drawSegs(pts, r); }
+    }
+    return img;
+  }
+
+  // ---------- rede neural (CNN pequena treinada com MNIST + amostras sintéticas) ----------
+  let NET = null;
+  function loadNet() {
+    if (NET) return NET;
+    const M = (typeof HandModel !== 'undefined') ? HandModel : (typeof module !== 'undefined' ? (() => { try { return require('./model.js'); } catch (e) { return null; } })() : null);
+    if (!M) return null;
+    const dec = (o) => {
+      const bin = typeof atob === 'function' ? atob(o.q) : Buffer.from(o.q, 'base64').toString('binary');
+      const a = new Float32Array(bin.length);
+      for (let i = 0; i < bin.length; i++) { let v = bin.charCodeAt(i); if (v > 127) v -= 256; a[i] = v * o.s; }
+      return a;
+    };
+    NET = { classes: M.classes, W1: dec(M.W1), b1: M.b1, W2: dec(M.W2), b2: M.b2, W3: dec(M.W3), b3: M.b3, W4: dec(M.W4), b4: M.b4, c1: M.c1, c2: M.c2, h: M.h };
+    return NET;
+  }
+  function cnn(img) {
+    const N = loadNet(); if (!N) return null;
+    const C1 = N.c1, C2 = N.c2;
+    // conv1 5x5 -> 24x24xC1, relu, pool -> 12x12xC1
+    const a1 = new Float32Array(12 * 12 * C1);
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) for (let f = 0; f < C1; f++) {
+      let best = 0;
+      for (let py = 0; py < 2; py++) for (let px = 0; px < 2; px++) {
+        const oy = 2 * y + py, ox = 2 * x + px;
+        let sum = N.b1[f];
+        for (let ky = 0; ky < 5; ky++) for (let kx = 0; kx < 5; kx++) sum += img[(oy + ky) * 28 + ox + kx] * N.W1[(ky * 5 + kx) * C1 + f];
+        if (sum > best) best = sum;
+      }
+      a1[(y * 12 + x) * C1 + f] = best;
+    }
+    // conv2 5x5 -> 8x8xC2, relu, pool -> 4x4xC2
+    const a2 = new Float32Array(16 * C2);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) for (let f = 0; f < C2; f++) {
+      let best = 0;
+      for (let py = 0; py < 2; py++) for (let px = 0; px < 2; px++) {
+        const oy = 2 * y + py, ox = 2 * x + px;
+        let sum = N.b2[f];
+        for (let c = 0; c < C1; c++) for (let ky = 0; ky < 5; ky++) for (let kx = 0; kx < 5; kx++)
+          sum += a1[((oy + ky) * 12 + ox + kx) * C1 + c] * N.W2[(c * 25 + ky * 5 + kx) * C2 + f];
+        if (sum > best) best = sum;
+      }
+      a2[(y * 4 + x) * C2 + f] = best;
+    }
+    const H = N.h, a3 = new Float32Array(H);
+    for (let j = 0; j < H; j++) { let s = N.b3[j]; for (let i = 0; i < 16 * C2; i++) s += a2[i] * N.W3[i * H + j]; a3[j] = s > 0 ? s : 0; }
+    const K = N.classes.length, out = new Float32Array(K); let mx = -Infinity;
+    for (let k = 0; k < K; k++) { let s = N.b4[k]; for (let j = 0; j < H; j++) s += a3[j] * N.W4[j * K + k]; out[k] = s; if (s > mx) mx = s; }
+    let z = 0; for (let k = 0; k < K; k++) { out[k] = Math.exp(out[k] - mx); z += out[k]; }
+    const res = []; for (let k = 0; k < K; k++) res.push({ cls: N.classes[k], p: out[k] / z });
+    return res.sort((a, b) => b.p - a.p);
+  }
+
   // ---------- heurísticas geométricas ----------
   function straightness(s) { const L = pathLen(s); return L < 1e-6 ? 1 : dist(s[0], s[s.length - 1]) / L; }
   function lineInfo(s) {
@@ -241,7 +333,7 @@
   }
   function parenType(s, refH) {
     const b = bboxOf([s]);
-    if (b.h < 0.45 * refH || b.h < 1.7 * b.w) return null;
+    if (b.h < 0.45 * refH || b.h < 1.3 * b.w) return null;
     if (maxTurn(s) > 55) return null;
     const top = s[0].y < s[s.length - 1].y ? s[0] : s[s.length - 1];
     const bot = top === s[0] ? s[s.length - 1] : s[0];
@@ -310,11 +402,9 @@
       if (isLine(s, refH)) {
         const li = lineInfo(s);
         if (li.ang < 22) return { cls: '-', conf: 0.95 };
-        if (li.ang > 66 || !li.slash) return { cls: '1', conf: 0.9 };
+        if (li.ang > 55 || !li.slash) return { cls: '1', conf: 0.9 };
         return { cls: '/', conf: 0.85 };
       }
-      const pt = parenType(s, refH);
-      if (pt) return { cls: pt, conf: 0.85 };
       const ri = radicalInfo(s);
       if (ri) return { cls: '√', conf: 0.9, radical: ri };
     }
@@ -336,8 +426,9 @@
       if (hi >= 0) {
         const chk = strokes[1 - hi];
         const bc = bboxOf([chk]), bl = bboxOf([strokes[hi]]);
-        const rr = recognizeP([chk], ['√', '7', '1', '2', 'x', '4']);
-        if (rr[0].cls === '√' && Math.abs(bl.y - bc.y) < 0.3 * bc.h && bl.x > bc.x + 0.3 * bc.w && bl.x < bc.x + bc.w + 0.4 * bc.h) {
+        const pr = cnn(raster([chk]));
+        const isChk = pr ? pr[0].cls === '√' : recognizeP([chk], ['√', '7', '1', '2', 'x', '4'])[0].cls === '√';
+        if (isChk && Math.abs(bl.y - bc.y) < 0.3 * bc.h && bl.x > bc.x + 0.3 * bc.w && bl.x < bc.x + bc.w + 0.4 * bc.h) {
           return { cls: '√', conf: 0.8 };
         }
       }
@@ -351,16 +442,43 @@
         if ((ys[0] < ly) !== (ys[1] < ly)) return { cls: '÷', conf: 0.95 };
       }
     }
-    // $P
+    // rede neural (com restrições pelo formato/número de traços)
+    const probs = cnn(raster(strokes));
+    if (probs) {
+      const okCls = c => {
+        if (n === 1 && (c === '+' || c === '%')) return false;
+        if (n >= 4 && c !== '%' && c !== '4' && c !== '5' && c !== 'x') return false;
+        if ((c === '(' || c === ')') && b.h < 1.3 * b.w) return false;
+        return true;
+      };
+      const list = probs.filter(r => okCls(r.cls));
+      const z = list.reduce((a, r) => a + r.p, 0) || 1;
+      let best = list[0];
+      if (n === 1) { const pt = parenType(strokes[0], refH); if (pt) best = { cls: pt, p: Math.max(best.p, 0.85 * z) }; }
+      // "1" com bandeirinha (sobe inclinado e desce reto) não é "7"
+      if (n === 1 && best.cls === '7') {
+        const st = strokes[0]; let k = 0;
+        for (let i = 1; i < st.length; i++) if (st[i].y < st[k].y) k = i;
+        const a = st[0], t = st[k], e = st[st.length - 1];
+        if (k > 0 && t.x > a.x) {
+          const rise = Math.atan2(a.y - t.y, t.x - a.x) * 180 / PI;
+          const down = st.slice(k);
+          const vert = Math.atan2(Math.abs(e.x - t.x), e.y - t.y) * 180 / PI;
+          if (rise > 15 && down.length > 1 && straightness(down) > 0.92 && vert < 22 && pathLen(st.slice(0, k + 1)) < 0.55 * pathLen(down)) {
+            const one = list.find(r => r.cls === '1');
+            best = { cls: '1', p: Math.max(one ? one.p : 0, 0.75 * z) };
+          }
+        }
+      }
+      return { cls: best.cls, conf: best.p / z, probs: list.slice(0, 3) };
+    }
+    // reserva: $P
     const allowed = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', '(', ')', '√', '%'];
     const res = recognizeP(strokes, allowed);
     let best = res[0];
-    // ajustes por número de traços
     if (n >= 3 && best.cls !== '%') { const p = res.find(r => r.cls === '%'); if (p && p.d < best.d * 1.35) best = p; }
     if (n === 1 && (best.cls === '+' || best.cls === '%')) best = res.find(r => r.cls !== '+' && r.cls !== '%') || best;
-    // um "x" de 1 traço só se for cursivo
-    const conf = Math.max(0, 1 - best.d / 6);
-    return { cls: best.cls, conf, d: best.d, alts: res.slice(0, 3) };
+    return { cls: best.cls, conf: Math.max(0, 1 - best.d / 6), d: best.d };
   }
 
   // ---------- gestos de apagar ----------
@@ -384,7 +502,7 @@
     return (ratio > 2.6 && reversals(s) >= 4) || (ratio > 4.2 && reversals(s) >= 3);
   }
 
-  const API = { classify, recognizeP, isScribble, isLine, isHLine, lineInfo, bboxOf, pathLen, sample, reversals, radicalInfo, TEMPLATES, BASE };
+  const API = { raster, cnn, classify, recognizeP, isScribble, isLine, isHLine, lineInfo, bboxOf, pathLen, sample, reversals, radicalInfo, TEMPLATES, BASE };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.HandRec = API;
 })(typeof window !== 'undefined' ? window : globalThis);
