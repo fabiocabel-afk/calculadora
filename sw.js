@@ -1,5 +1,5 @@
 /* Calc à Mão — service worker (funciona offline) */
-const CACHE = 'calcmao-v1.1.0';
+const CACHE = 'calcmao-v1.1.1';
 const FILES = ['./', 'index.html', 'app.js', 'model.js', 'recognizer.js', 'mathcore.js', 'editor.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => {

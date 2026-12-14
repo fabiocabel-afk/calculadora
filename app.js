@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -435,8 +435,9 @@
     }
     return n._box || { x: 0, y: 0, w: 0, h: 0 };
   }
-  function regionFor(pt) {
+  function regionFor(pt, R) {
     const s = S;
+    const uh = userH();
     let best = null;
     const consider = (row, area) => { if (!best || area < best.area) best = { row, area }; };
     for (const h of L.holes) {
@@ -446,11 +447,24 @@
     forEachNode(editor.root, n => {
       const b = n._box; if (!b) return;
       if (n.t === 'frac') {
+        const nb = n.num._box, db = n.den._box;
+        const areaN = (b.w + 0.3 * s) * (n._barY - b.y + 0.6 * s), areaD = (b.w + 0.3 * s) * (b.y + b.h - n._barY + 0.6 * s);
+        if (R) {
+          // escrito embaixo (ou em cima) do traço, mesmo fora do centro: é o denominador (ou numerador)
+          const isOp = /[+\-×÷=%:·/]/.test(R.cls);
+          const tol = isOp ? 0.1 * s : Math.max(0.5 * uh, 0.4 * s);
+          const x0 = b.x - tol, x1 = b.x + b.w + tol;
+          const ov = Math.min(R.x + R.w, x1) - Math.max(R.x, x0);
+          if (isOp ? (cx(R) > x0 && cx(R) < x1) : ov > 0.3 * Math.max(R.w, 4)) {
+            if (R.y > n._barY - 0.15 * s && R.y < (db ? db.y + db.h : n._barY) + 1.2 * uh) consider(n.den, areaD);
+            else if (R.y + R.h < n._barY + 0.15 * s && R.y + R.h > (nb ? nb.y : n._barY) - 1.2 * uh) consider(n.num, areaN);
+          }
+          return;
+        }
         const x0 = b.x - 0.15 * s, x1 = b.x + b.w + 0.15 * s;
         if (pt.x < x0 || pt.x > x1) return;
-        const nb = n.num._box, db = n.den._box;
-        if (pt.y < n._barY && pt.y > (nb ? nb.y : b.y) - 0.6 * s) consider(n.num, (x1 - x0) * (n._barY - b.y + 0.6 * s));
-        if (pt.y > n._barY && pt.y < (db ? db.y + db.h : b.y + b.h) + 0.6 * s) consider(n.den, (x1 - x0) * (b.y + b.h - n._barY + 0.6 * s));
+        if (pt.y < n._barY && pt.y > (nb ? nb.y : b.y) - 0.6 * s) consider(n.num, areaN);
+        if (pt.y > n._barY && pt.y < (db ? db.y + db.h : b.y + b.h) + 0.6 * s) consider(n.den, areaD);
       } else if (n.t === 'sqrt') {
         const rad = L.symbols.find(q => q.node === n && q.cls === '√'); if (!rad) return;
         const x0 = rad.x + 0.45 * s, x1 = rad.x + rad.w + 0.2 * s, y0 = rad.y - 0.3 * s, y1 = rad.y + rad.h + 0.3 * s;
@@ -508,7 +522,7 @@
   // traço horizontal embaixo (ou em cima) de números já escritos = barra de fração
   function barToFraction(R) {
     const uh = userH();
-    const x0 = R.x - 0.1 * S, x1 = R.x + R.w + 0.1 * S, by = cyOf(R);
+    const x0 = R.x - 0.2 * S, x1 = R.x + R.w + 0.2 * S, by = cyOf(R);
     const inSup = n => { let r = n.parentRow; while (r && r.parent) { if (r.parent.t === 'sup') return true; r = r.parent.parentRow; } return false; };
     const rowBase = n => { const rb = n.parentRow && n.parentRow._box; return rb ? rb.base : (n._box.y + n._box.h); };
     const cands = allNodes().filter(n => n._box && n.t !== 'sup' && !inSup(n) && cx(n._box) > x0 && cx(n._box) < x1 &&
@@ -571,7 +585,7 @@
     }
     // linha onde o símbolo cai (principal, numerador, denominador, raiz...)
     const anchor = R.cls === '√' ? { x: R.x + 0.15 * R.w, y: R.y + 0.7 * R.h } : { x: cx(R), y: cyOf(R) };
-    let row = regionFor(anchor);
+    let row = regionFor(anchor, R.cls === '√' ? null : R);
     let idx = indexByX(row, R.cls === '√' ? R.x : cx(R));
     if (R.cls === '√') {
       // conteúdo que ficou debaixo da raiz entra nela
@@ -687,7 +701,11 @@
       const b = bboxOf(g);
       const r = classifyGroup(g, rh);
       return { cls: r.cls, conf: r.conf, x: b.x, y: b.y, w: b.w, h: b.h, strokes: g };
-    }).concat(reinsert).sort((a, b) => a.x - b.x);
+    }).concat(reinsert).sort((a, b) => {
+      // raiz e traços primeiro (podem virar fração/raiz), depois o resto da esquerda para a direita
+      const pa = a.cls === '√' ? 0 : a.cls === '-' ? 1 : 2, pb = b.cls === '√' ? 0 : b.cls === '-' ? 1 : 2;
+      return pa - pb || a.x - b.x;
+    });
     let last = null;
     if (window.__calcLog) window.__calcLog.push({ n: strokes.length, kept: keep.length, raws: raws.map(r => r.cls + '@' + Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.w) + 'x' + Math.round(r.h) + ' p' + (r.conf || 0).toFixed(2)) });
     for (const R of raws) {
@@ -696,6 +714,7 @@
       if (res && res.node && res.node.t === 'ch' && /[0-9]/.test(res.node.c) && !(res.node.parentRow.parent && res.node.parentRow.parent.t === 'sup') && R.h > 0.3 * rh) noteUserH(R.h);
       if (res) {
         changed = true;
+        if (res.structural) relayout(); // atualiza as caixas (numerador/denominador) para os próximos símbolos
         if (!res.structural && !res.absorbed && res.node.t === 'ch') last = { node: res.node, strokes: R.strokes.map(st => st.slice()), ink: { x: R.x, y: R.y, w: R.w, h: R.h }, t: performance.now() };
         else last = null;
       }
