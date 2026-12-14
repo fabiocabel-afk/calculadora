@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -16,13 +16,13 @@
   const cv = $('#cv'), ctx = cv.getContext('2d');
   const sheet = $('#sheet');
   const elExpr = $('#expr'), elRes = $('#res'), elSub = $('#sub'), elTotal = $('#total');
-  const track = $('#hscroll'), thumb = $('#hthumb');
+  const zoomBtn = $('#zoomBtn');
 
   const editor = new CalcEditor.Editor();
   let L = { symbols: [], holes: [], caret: null, w: 0, asc: 0, desc: 0 };
   let S = 56;                 // tamanho da fonte da diagramação
   let W = 0, H = 0, DPR = 1;
-  let viewX = 0, contentW = 0;
+  let viewX = 0, viewY = 0, Z = 1, contentW = 0;   // visão da folha: deslocamento e zoom (pinça)
   let pending = [], current = null, activePointer = null, timer = null, settleTimer = null;
   let roles = new Map();      // nó -> 'var' | 'mul'
   let undoStack = [];
@@ -67,7 +67,7 @@
     return clamp(kp.top - sr.top, 120, H);
   }
   function relayout() {
-    const vh = visibleH() - 18; // deixa a barra de rolagem livre
+    const vh = visibleH() - 8;
     let s = clamp(Math.min(vh * 0.1, W * 0.12), 30, 56);
     let m = editor.measure(s);
     const maxH = vh - 36;
@@ -80,59 +80,44 @@
     forEachNode(editor.root, n => { if (n._float && n._raw) n._box = Object.assign({}, n._raw); });
     let right = MARGIN + L.w;
     forEachNode(editor.root, n => { if (n._float && n._raw) right = Math.max(right, n._raw.x + n._raw.w); });
-    contentW = Math.max(W, right + 2.5 * s + W * 0.35);
-    viewX = clamp(viewX, 0, Math.max(0, contentW - W));
-    updateScrollbar();
+    contentW = Math.max(W, right + Math.max(2.5 * s, 2 * userH()) + W * 0.35);
+    clampView();
+  }
+  function clampView() {
+    const vw = W / Z, vh = H / Z;
+    viewX = clamp(viewX, Math.min(0, -0.3 * vw), Math.max(0, contentW - vw));
+    viewY = clamp(viewY, Math.min(0, -0.5 * vh), Math.max(0, H - 0.5 * vh));
+    if (zoomBtn) { zoomBtn.hidden = Math.abs(Z - 1) < 0.02 && Math.abs(viewY) < 1; zoomBtn.textContent = Math.round(Z * 100) + '%'; }
   }
   function ensureVisible(box) {
     if (!box) return;
-    const right = box.x + box.w + 2.2 * S, left = box.x - S;
-    if (right > viewX + W) viewX = right - W;
-    if (left < viewX) viewX = Math.max(0, left);
-    viewX = clamp(viewX, 0, Math.max(0, contentW - W));
-    updateScrollbar();
+    const vw = W / Z, vh = visibleH() / Z;
+    const right = box.x + box.w + Math.max(1.6 * S, 1.6 * userH() / Z), left = box.x - 0.6 * S;
+    if (right > viewX + vw) viewX = right - vw;
+    if (left < viewX) viewX = left;
+    if (box.y < viewY) viewY = box.y - 0.3 * S;
+    if (box.y + box.h > viewY + vh) viewY = box.y + box.h - vh + 0.3 * S;
+    clampView();
   }
 
-  // ---------------- barra de rolagem ----------------
-  function updateScrollbar() {
-    const tw = track.clientWidth || (W - 24);
-    const show = contentW > W + 1;
-    track.classList.toggle('on', show);
-    if (!show) return;
-    const tW = Math.max(40, tw * W / contentW);
-    const maxX = contentW - W;
-    thumb.style.width = tW + 'px';
-    thumb.style.transform = 'translateX(' + ((tw - tW) * (maxX ? viewX / maxX : 0)) + 'px)';
+  // ---------------- pinça (zoom) e arrastar com dois dedos ----------------
+  function zoomAt(sx, sy, nz) {
+    nz = clamp(nz, 0.5, 4);
+    const cxp = sx / Z + viewX, cyp = sy / Z + viewY;
+    Z = nz; viewX = cxp - sx / Z; viewY = cyp - sy / Z;
+    clampView(); draw();
   }
-  (function scrollbarEvents() {
-    let drag = null;
-    thumb.addEventListener('pointerdown', e => {
-      e.preventDefault(); e.stopPropagation();
-      drag = { x: e.clientX, v: viewX }; thumb.setPointerCapture(e.pointerId); thumb.classList.add('drag');
-    });
-    thumb.addEventListener('pointermove', e => {
-      if (!drag) return;
-      const tw = track.clientWidth, tW = thumb.offsetWidth;
-      const maxX = contentW - W;
-      viewX = clamp(drag.v + (e.clientX - drag.x) * (maxX / Math.max(1, tw - tW)), 0, maxX);
-      updateScrollbar(); draw();
-    });
-    const end = () => { drag = null; thumb.classList.remove('drag'); };
-    thumb.addEventListener('pointerup', end); thumb.addEventListener('pointercancel', end);
-    track.addEventListener('pointerdown', e => {
-      if (e.target === thumb) return;
-      const r = track.getBoundingClientRect();
-      const tW = thumb.offsetWidth;
-      const f = clamp((e.clientX - r.left - tW / 2) / Math.max(1, r.width - tW), 0, 1);
-      viewX = f * (contentW - W); updateScrollbar(); draw();
-    });
-    sheet.addEventListener('wheel', e => {
-      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (contentW <= W) return;
-      e.preventDefault();
-      viewX = clamp(viewX + d, 0, contentW - W); updateScrollbar(); draw();
-    }, { passive: false });
-  })();
+  function resetZoom() { Z = 1; viewY = 0; const c = L.caret; viewX = c ? clamp(c.x + 1.2 * S - W, 0, Math.max(0, contentW - W)) : 0; clampView(); draw(); }
+  if (zoomBtn) zoomBtn.addEventListener('click', resetZoom);
+  sheet.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = cv.getBoundingClientRect();
+    if (e.ctrlKey) { zoomAt(e.clientX - r.left, e.clientY - r.top, Z * Math.exp(-e.deltaY * 0.01)); return; }
+    // roda do mouse: anda para os lados (com Shift: para cima/baixo)
+    if (e.shiftKey) viewY += e.deltaY / Z;
+    else viewX += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / Z;
+    clampView(); draw();
+  }, { passive: false });
 
   // ---------------- desenho ----------------
   function resize() {
@@ -166,18 +151,16 @@
   }
   function drawGrid() {
     ctx.save();
-    const off = viewX % GRID;
-    ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0.5 - off; x < W; x += GRID) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-    for (let y = 0.5; y < H; y += GRID) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-    ctx.stroke();
-    ctx.strokeStyle = css('--grid-strong');
-    ctx.beginPath();
-    const off5 = viewX % (GRID * 5);
-    for (let x = 0.5 - off5; x < W; x += GRID * 5) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-    for (let y = 0.5; y < H; y += GRID * 5) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-    ctx.stroke();
+    const lines = (step, color) => {
+      const g = step * Z; if (g < 6) return;
+      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+      const ox = ((-viewX * Z) % g + g) % g, oy = ((-viewY * Z) % g + g) % g;
+      for (let x = ox + 0.5; x < W; x += g) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+      for (let y = oy + 0.5; y < H; y += g) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+      ctx.stroke();
+    };
+    lines(GRID, css('--grid'));
+    lines(GRID * 5, css('--grid-strong'));
     ctx.restore();
   }
   function drawSymbol(s, now) {
@@ -225,8 +208,8 @@
     if (!st.length) return;
     ctx.save();
     ctx.strokeStyle = color; ctx.fillStyle = color;
-    ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0].x, st[0].y, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.restore(); return; }
+    ctx.lineWidth = 3.2 / Z; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (st.length === 1) { ctx.beginPath(); ctx.arc(st[0].x, st[0].y, 2.6 / Z, 0, Math.PI * 2); ctx.fill(); ctx.restore(); return; }
     ctx.beginPath(); ctx.moveTo(st[0].x, st[0].y);
     for (let i = 1; i < st.length - 1; i++) ctx.quadraticCurveTo(st[i].x, st[i].y, (st[i].x + st[i + 1].x) / 2, (st[i].y + st[i + 1].y) / 2);
     ctx.lineTo(st[st.length - 1].x, st[st.length - 1].y);
@@ -239,7 +222,7 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     drawGrid();
-    ctx.setTransform(DPR, 0, 0, DPR, -viewX * DPR, 0);
+    ctx.setTransform(DPR * Z, 0, 0, DPR * Z, -viewX * Z * DPR, -viewY * Z * DPR);
     // caixas vazias (onde escrever)
     ctx.save();
     ctx.strokeStyle = css('--accent'); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4; ctx.globalAlpha = 0.55;
@@ -272,32 +255,67 @@
   }
 
   // ---------------- entrada por toque/caneta ----------------
-  function ptOf(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left + viewX, y: e.clientY - r.top }; }
+  // 1 dedo escreve; 2 dedos: pinça para ampliar/reduzir e arrastar a folha
+  const touches = new Map();
+  let gesture = null, gestureLock = false;
+  function scr(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function ptOf(e) { const p = scr(e); return { x: p.x / Z + viewX, y: p.y / Z + viewY }; }
+  function startGesture() {
+    const [a, b] = [...touches.values()];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    gesture = { d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), z0: Z, anchor: { x: mid.x / Z + viewX, y: mid.y / Z + viewY } };
+  }
   cv.addEventListener('pointerdown', e => {
-    if (activePointer !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    activePointer = e.pointerId;
     try { cv.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
+    touches.set(e.pointerId, scr(e));
+    if (touches.size >= 2) {
+      // segundo dedo: descarta o traço que tinha começado e vira gesto
+      current = null; activePointer = null; gestureLock = true;
+      if (touches.size === 2) startGesture();
+      draw(); return;
+    }
+    if (gestureLock) return;
+    activePointer = e.pointerId;
     clearTimeout(timer); clearTimeout(settleTimer);
     current = [ptOf(e)];
     draw();
   });
   cv.addEventListener('pointermove', e => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, scr(e));
+    if (gesture && touches.size >= 2) {
+      e.preventDefault();
+      const [a, b] = [...touches.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      Z = clamp(gesture.z0 * Math.hypot(a.x - b.x, a.y - b.y) / gesture.d0, 0.5, 4);
+      viewX = gesture.anchor.x - mid.x / Z; viewY = gesture.anchor.y - mid.y / Z;
+      clampView(); draw(); return;
+    }
     if (e.pointerId !== activePointer || !current) return;
     e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const ev of (evs.length ? evs : [e])) {
       const p = ptOf(ev), l = current[current.length - 1];
-      if (Math.abs(p.x - l.x) + Math.abs(p.y - l.y) >= 1) current.push(p);
+      if (Math.abs(p.x - l.x) + Math.abs(p.y - l.y) >= 1 / Z) current.push(p);
     }
     draw();
   });
   function endStroke(e) {
+    touches.delete(e.pointerId);
+    if (gestureLock) {
+      if (touches.size < 2) gesture = null;
+      if (touches.size === 0) {
+        gestureLock = false;
+        if (pending.length) { clearTimeout(timer); timer = setTimeout(processPending, WAIT_MS); }
+        else if (anyFloat()) scheduleSettle();
+      }
+      return;
+    }
     if (e.pointerId !== activePointer) return;
     activePointer = null;
     if (current) {
-      if (current.length === 1) current.push({ x: current[0].x + 0.5, y: current[0].y + 0.5 });
+      if (current.length === 1) current.push({ x: current[0].x + 0.5 / Z, y: current[0].y + 0.5 / Z });
       pending.push(current); current = null;
     }
     clearTimeout(timer);
@@ -330,8 +348,6 @@
       const Lb = hA ? A : B, D = hA ? B : A;
       return cx(D) > Lb.x && cx(D) < Lb.x + Lb.w && Math.abs(cyOf(D) - cyOf(Lb)) < Math.min(0.6 * Lb.w, 0.5 * rh);
     }
-    if (tinyA && tinyB) return Math.abs(cx(A) - cx(B)) < 0.15 * rh && Math.abs(cyOf(A) - cyOf(B)) < 0.45 * rh;
-    if (tinyA || tinyB) return false;
     if (la && lb) { // "%": bolinhas nas pontas do traço inclinado
       const slA = HandRec.isLine(la, rh) && !hA, slB = HandRec.isLine(lb, rh) && !hB;
       const loop = (st, bb) => Math.hypot(st[0].x - st[st.length - 1].x, st[0].y - st[st.length - 1].y) < 0.35 * Math.max(bb.w, bb.h);
@@ -339,6 +355,8 @@
         if (strokesClose(A, B, 0.15 * rh)) return true;
       }
     }
+    if (tinyA && tinyB) return Math.abs(cx(A) - cx(B)) < 0.15 * rh && Math.abs(cyOf(A) - cyOf(B)) < 0.45 * rh;
+    if (tinyA || tinyB) return false;
     if (!strokesClose(A, B, 4)) return false;
     if (hA || hB) { // linha com outro traço: cruza (+, 4, 7 cortado) ou é a tampa do 5
       const Lb = hA ? A : B, O = hA ? B : A;
@@ -523,9 +541,11 @@
   function barToFraction(R) {
     const uh = userH();
     const x0 = R.x - 0.2 * S, x1 = R.x + R.w + 0.2 * S, by = cyOf(R);
+    // está na "coluna" do traço se boa parte dele fica sobre o traço (não precisa estar centralizado)
+    const inCol = b => { const ov = Math.min(b.x + b.w, x1) - Math.max(b.x, x0); return ov >= 0.4 * Math.max(b.w, 2) || (cx(b) > x0 && cx(b) < x1); };
     const inSup = n => { let r = n.parentRow; while (r && r.parent) { if (r.parent.t === 'sup') return true; r = r.parent.parentRow; } return false; };
     const rowBase = n => { const rb = n.parentRow && n.parentRow._box; return rb ? rb.base : (n._box.y + n._box.h); };
-    const cands = allNodes().filter(n => n._box && n.t !== 'sup' && !inSup(n) && cx(n._box) > x0 && cx(n._box) < x1 &&
+    const cands = allNodes().filter(n => n._box && n.t !== 'sup' && !inSup(n) && inCol(n._box) &&
       (n._float ? by > n._box.y + 0.85 * n._box.h : true) && (by > rowBase(n) - 0.12 * (n._box.s || S) || by < n._box.y + 0.12 * (n._box.s || S)));
     const tryDir = dir => {
       const near = cands.filter(n => dir < 0 ? (n._box.y + n._box.h <= by + 0.15 * S && by - (n._box.y + n._box.h) < 1.2 * uh)
@@ -533,7 +553,7 @@
       if (!near.length) return null;
       near.sort((a, b) => dir < 0 ? (by - a._box.y - a._box.h) - (by - b._box.y - b._box.h) : (a._box.y - by) - (b._box.y - by));
       const row = near[0].parentRow;
-      const inRun = it => { const b = boxOf(it); return cx(b) > x0 && cx(b) < x1 && (dir < 0 ? b.y + b.h <= by + 0.15 * S : b.y >= by - 0.15 * S); };
+      const inRun = it => { const b = boxOf(it); return inCol(b) && (dir < 0 ? b.y + b.h <= by + 0.15 * S : b.y >= by - 0.15 * S); };
       let i0 = row.items.indexOf(near[0]), i1 = i0;
       while (i0 > 0 && inRun(row.items[i0 - 1])) i0--;
       while (i1 < row.items.length - 1 && inRun(row.items[i1 + 1])) i1++;
@@ -588,16 +608,35 @@
     let row = regionFor(anchor, R.cls === '√' ? null : R);
     let idx = indexByX(row, R.cls === '√' ? R.x : cx(R));
     if (R.cls === '√') {
-      // conteúdo que ficou debaixo da raiz entra nela
-      const x0 = R.x + Math.min(0.4 * R.h, 0.5 * R.w), x1 = R.x + R.w + 0.1 * S;
-      const inside = it => { const b = boxOf(it); return cx(b) > x0 && cx(b) < x1 && cyOf(b) > R.y - 0.2 * R.h && cyOf(b) < R.y + R.h * 1.15; };
-      let i0 = idx, i1 = idx;
-      while (i1 < row.items.length && inside(row.items[i1])) i1++;
+      // conteúdo que ficou debaixo da raiz entra nela — procura do nível de fora para dentro
+      // (assim uma raiz grande pega a fração inteira, e uma raiz pequena dentro do denominador pega só o denominador)
+      const x0 = R.x + Math.min(0.4 * R.h, 0.5 * R.w), x1 = R.x + R.w + 0.3 * S;
+      const inside = it => {
+        const b = boxOf(it);
+        const ov = Math.min(b.x + b.w, x1) - Math.max(b.x, x0);
+        return ov >= 0.5 * Math.max(b.w, 2) && cyOf(b) > R.y - 0.2 * R.h && cyOf(b) < R.y + R.h * 1.15 && b.y > R.y - 0.35 * R.h && b.y + b.h < R.y + R.h * 1.35;
+      };
+      const findRun = r => {
+        const hits = r.items.map((it, i) => inside(it) ? i : -1).filter(i => i >= 0);
+        if (hits.length) {
+          let i0 = hits[0], i1 = hits[0];
+          while (i1 + 1 < r.items.length && inside(r.items[i1 + 1])) i1++;
+          return { row: r, i0, i1: i1 + 1 };
+        }
+        for (const it of r.items) for (const sub of CalcEditor.rowsOf(it)) { const f = findRun(sub); if (f) return f; }
+        return null;
+      };
+      const fr = findRun(editor.root);
       const node = { t: 'sqrt', idx: null, _t: now }; node.body = CalcEditor.newRow(node);
-      const run = row.items.splice(i0, i1 - i0);
-      run.forEach(it => { it.parentRow = node.body; node.body.items.push(it); });
-      editor.insertAt(row, i0, node); setBox(node, R);
-      if (run.length) editor.setCursorAfter(node); else editor.setCursorIn(node.body, 0);
+      if (fr) {
+        const run = fr.row.items.splice(fr.i0, fr.i1 - fr.i0);
+        run.forEach(it => { it.parentRow = node.body; node.body.items.push(it); });
+        editor.insertAt(fr.row, fr.i0, node); setBox(node, R);
+        editor.setCursorAfter(node);
+      } else {
+        editor.insertAt(row, idx, node); setBox(node, R);
+        editor.setCursorIn(node.body, 0);
+      }
       return { node, structural: true };
     }
     // ponto no meio da altura = multiplicação
@@ -645,7 +684,8 @@
     timer = null;
     const strokes = pending; pending = [];
     if (!strokes.length) return;
-    const rh = userH();
+    // tamanho de referência da letra nos traços: com zoom, o dedo escreve "menor" na folha
+    const rh = userH() / Z;
     const before = JSON.stringify(editor.toJSON());
     snapshot();
     let changed = false;
@@ -711,7 +751,7 @@
     for (const R of raws) {
       const res = insertRaw(R);
       // aprende o tamanho da letra da pessoa (só dígitos na linha, não expoentes)
-      if (res && res.node && res.node.t === 'ch' && /[0-9]/.test(res.node.c) && !(res.node.parentRow.parent && res.node.parentRow.parent.t === 'sup') && R.h > 0.3 * rh) noteUserH(R.h);
+      if (res && res.node && res.node.t === 'ch' && /[0-9]/.test(res.node.c) && !(res.node.parentRow.parent && res.node.parentRow.parent.t === 'sup') && R.h > 0.3 * rh && Math.abs(Z - 1) < 0.25) noteUserH(R.h);
       if (res) {
         changed = true;
         if (res.structural) relayout(); // atualiza as caixas (numerador/denominador) para os próximos símbolos
@@ -802,8 +842,8 @@
     if (follow) {
       const c = L.caret;
       if (c) {
-        // depois de alinhar, mostra o fim da conta com espaço livre à direita
-        viewX = clamp(c.x + 1.2 * S - W, 0, Math.max(0, contentW - W));
+        // depois de alinhar, mostra o fim da conta com espaço livre à direita (sem zoom)
+        if (Math.abs(Z - 1) < 0.02) { viewY = 0; viewX = clamp(c.x + Math.max(1.2 * S, 1.4 * userH()) - W, 0, Math.max(0, contentW - W)); }
         ensureVisible({ x: c.x - 4, y: c.top, w: 8, h: c.bot - c.top });
       }
     }
@@ -841,7 +881,7 @@
     if (editor.isEmpty() && !pending.length) return;
     snapshot();
     pending = []; clearTimeout(timer); recent = null;
-    editor.reset(); viewX = 0;
+    editor.reset(); viewX = 0; viewY = 0; Z = 1; clampView();
     afterChange(false);
   }
   function undo() {
@@ -928,6 +968,7 @@
     get symbols() { return L.symbols; },
     get layout() { return L; },
     get viewX() { return viewX; },
+    get view() { return { x: viewX, y: viewY, z: Z }; },
     get contentW() { return contentW; },
     get W() { return W; },
     get S() { return S; },
