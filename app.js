@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -61,11 +61,7 @@
   function allNodes() { const a = []; forEachNode(editor.root, n => a.push(n)); return a; }
 
   // ---------------- diagramação ----------------
-  function visibleH() {
-    if (!kbOpen) return H;
-    const kp = $('#keypad').getBoundingClientRect(), sr = sheet.getBoundingClientRect();
-    return clamp(kp.top - sr.top, 120, H);
-  }
+  function visibleH() { return H; } // o teclado fica encaixado embaixo: a folha já encolhe
   function relayout() {
     const vh = visibleH() - 8;
     let s = clamp(Math.min(vh * 0.1, W * 0.12), 30, 56);
@@ -87,7 +83,7 @@
     const vw = W / Z, vh = H / Z;
     viewX = clamp(viewX, Math.min(0, -0.3 * vw), Math.max(0, contentW - vw));
     viewY = clamp(viewY, Math.min(0, -0.5 * vh), Math.max(0, H - 0.5 * vh));
-    if (zoomBtn) { zoomBtn.hidden = Math.abs(Z - 1) < 0.02 && Math.abs(viewY) < 1; zoomBtn.textContent = Math.round(Z * 100) + '%'; }
+    if (zoomBtn) { zoomBtn.hidden = editor.isEmpty(); $('#zoomPct').textContent = Math.abs(Z - 1) < 0.02 ? '' : Math.round(Z * 100) + '%'; }
   }
   function ensureVisible(box) {
     if (!box) return;
@@ -107,8 +103,22 @@
     Z = nz; viewX = cxp - sx / Z; viewY = cyp - sy / Z;
     clampView(); draw();
   }
-  function resetZoom() { Z = 1; viewY = 0; const c = L.caret; viewX = c ? clamp(c.x + 1.2 * S - W, 0, Math.max(0, contentW - W)) : 0; clampView(); draw(); }
-  if (zoomBtn) zoomBtn.addEventListener('click', resetZoom);
+  // botão "centralizar" (como o do GPS): enquadra a conta inteira no meio da folha
+  function contentBox() {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    L.symbols.forEach(sy => { if (sy.node && sy.node._float) return; x0 = Math.min(x0, sy.x); y0 = Math.min(y0, sy.y); y1 = Math.max(y1, sy.y + sy.h); x1 = Math.max(x1, sy.x + sy.w); });
+    forEachNode(editor.root, n => { if (n._float && n._raw) { const r = n._raw; x0 = Math.min(x0, r.x); x1 = Math.max(x1, r.x + r.w); y0 = Math.min(y0, r.y); y1 = Math.max(y1, r.y + r.h); } });
+    if (x0 === Infinity) { x0 = MARGIN; x1 = MARGIN + 10; y0 = 0; y1 = H; }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  function centerView() {
+    const b = contentBox(), pad = 28;
+    Z = clamp(Math.min((W - 2 * pad) / Math.max(b.w, 1), (H - 2 * pad - 60) / Math.max(b.h, 1), 1.6), 0.5, 4);
+    viewX = b.x + b.w / 2 - W / (2 * Z);
+    viewY = b.y + b.h / 2 - (H - 50) / (2 * Z);
+    clampView(); draw();
+  }
+  if (zoomBtn) zoomBtn.addEventListener('click', centerView);
   sheet.addEventListener('wheel', e => {
     e.preventDefault();
     const r = cv.getBoundingClientRect();
@@ -468,12 +478,16 @@
     const uh = userH();
     let best = null;
     const consider = (row, area) => { if (!best || area < best.area) best = { row, area }; };
+    const isParen = R && (R.cls === '(' || R.cls === ')');
     for (const h of L.holes) {
+      if (isParen && R.h > 1.6 * h.h) continue;
       const p = 0.35 * s;
       if (pt.x > h.x - p && pt.x < h.x + h.w + p && pt.y > h.y - p && pt.y < h.y + h.h + p) consider(h.row, h.w * h.h * 0.5);
     }
     forEachNode(editor.root, n => {
       const b = n._box; if (!b) return;
+      // parêntese do tamanho da estrutura (ou maior) fica do lado de fora dela
+      if (isParen && (n.t === 'frac' || n.t === 'sqrt') && R.h >= 0.7 * b.h) return;
       if (n.t === 'frac') {
         const nb = n.num._box, db = n.den._box;
         const areaN = (b.w + 0.3 * s) * (n._barY - b.y + 0.6 * s), areaD = (b.w + 0.3 * s) * (b.y + b.h - n._barY + 0.6 * s);
@@ -619,6 +633,30 @@
           editor.setCursorIn(n.body, n.body.items.length);
           return { node, structural: true };
         }
+      }
+    }
+    // expoente: pequeno e no alto à direita de um número, de um ")" ou de um x — vale em qualquer nível da conta
+    if (/[0-9x(]/.test(R.cls)) {
+      let best = null;
+      for (const n of allNodes()) {
+        if (n.t !== 'ch' || !/[0-9x)]/.test(n.c)) continue;
+        const B = effBox(n);
+        const right = B.x + B.w;
+        if (right < R.x - 0.6 * uh || right > R.x + 0.5 * R.w) continue;
+        if (!raisedOver(R, B, uh)) continue;
+        if (!best || right > best.right) best = { n, right };
+      }
+      if (best) {
+        const n = best.n, r = n.parentRow, i = r.items.indexOf(n);
+        // não confundir com o próximo dígito do mesmo número já existente
+        const nxt = r.items[i + 1];
+        const node = { t: 'ch', c: R.cls, _t: now };
+        if (nxt && nxt.t === 'sup') editor.insertAt(nxt.body, nxt.body.items.length, node);
+        else if (!nxt || !(nxt.t === 'ch' && /[0-9]/.test(nxt.c))) {
+          const sp = { t: 'sup', _t: now }; sp.body = CalcEditor.newRow(sp);
+          editor.insertAt(r, i + 1, sp); editor.insertAt(sp.body, 0, node); setBox(sp, R);
+        } else best = null;
+        if (best) { setBox(node, R); editor.setCursorAfter(node); return { node }; }
       }
     }
     if (R.cls !== '-' && R.cls !== '√') {
@@ -914,11 +952,10 @@
   }
   function setKeyboard(open) {
     kbOpen = open;
-    document.documentElement.style.setProperty('--kbh', $('#keypad').offsetHeight + 'px');
     document.body.classList.toggle('kb-open', open);
+    resize();
     $('#kbBtn').setAttribute('aria-pressed', open ? 'true' : 'false');
     if (open && pending.length) { clearTimeout(timer); processPending(); }
-    setTimeout(() => afterChange(true), 280);
     afterChange(true);
   }
   setInterval(() => { if (kbOpen) { caretOn = !caretOn; draw(); } }, 530);
@@ -1016,6 +1053,7 @@
     get layout() { return L; },
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
+    centerView,
     get contentW() { return contentW; },
     get W() { return W; },
     get S() { return S; },
