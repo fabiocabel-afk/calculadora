@@ -186,6 +186,33 @@
   .instru-corpo li { margin: 0 0 8px; }
   .instru-corpo b { color: var(--roxo); }
   [data-theme="dark"] .instru-corpo b { color: #d7b8ef; }
+
+  /* ---------- capturar pela câmera ---------- */
+  .captura { position: fixed; inset: 0; z-index: 45; background: #0d0812; color: #fff; }
+  .captura[hidden] { display: none; }
+  .cap-etapa { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .cap-etapa[hidden] { display: none; }
+  #capVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .cap-mira { position: absolute; left: 6%; right: 6%; top: 32%; height: 22%; border: 2.5px solid #99CC33; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(10,4,20,.35); pointer-events: none; }
+  .cap-msg { position: relative; z-index: 2; margin: calc(14px + env(safe-area-inset-top)) 14px 8px; padding: 10px 14px; background: rgba(20,10,30,.7); border-radius: 12px; font-size: 15px; text-align: center; }
+  .cap-barra { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-around; gap: 8px; padding: 14px 12px calc(18px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(10,4,20,.85)); }
+  .cap-barra4 { position: relative; background: #1a1124; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .cap-sec, .cap-prim { height: 46px; border-radius: 12px; border: 0; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 0 10px; }
+  .cap-sec { background: rgba(255,255,255,.14); color: #fff; }
+  .cap-sec.on { background: #EC357D; }
+  .cap-prim { background: #642A90; color: #fff; }
+  .cap-disparo { width: 74px; height: 74px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 5px; cursor: pointer; }
+  .cap-disparo span { display: block; width: 100%; height: 100%; border-radius: 50%; background: #99CC33; }
+  #capTela { flex: 1; width: 100%; min-height: 0; touch-action: none; display: block; }
+  #cap-res { align-items: center; justify-content: center; padding: 16px; background: rgba(13,8,18,.96); }
+  .cap-cartao { width: 100%; max-width: 460px; background: var(--card); color: var(--ink); border-radius: 18px; padding: 18px 16px; border-left: 5px solid var(--roxo); }
+  .cap-cartao small { color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+  .cap-lido { font-size: 22px; margin-top: 6px; overflow-wrap: anywhere; }
+  .cap-res { font-size: 26px; font-weight: 700; color: var(--roxo); margin-top: 4px; }
+  [data-theme="dark"] .cap-res { color: #d7b8ef; }
+  .cap-obs { color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .cap-link { display: block; margin: 10px auto 0; background: none; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
+  #capUsar:disabled { opacity: .45; }
   /* ---------- aviso rápido ---------- */
   .toast { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 50; background: #2a2233; color: #fff; padding: 12px 18px; border-radius: 14px; font-size: 15px; box-shadow: 0 8px 30px rgba(0,0,0,.3); max-width: 90vw; text-align: center; }
   .toast.err { background: var(--rosa); }
@@ -229,6 +256,7 @@
 
   <div class="menu" id="menu" hidden role="menu">
     <button id="menuInstalar" class="m-instalar" role="menuitem" hidden><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-3 6-6-1.4-1.4-3.6 3.6V3h-2v10.2L7.4 9.6 6 11l6 6z"/></svg><span>Instalar aplicativo</span></button>
+    <button id="menuCapturar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm7-3h-3.2L14 4h-4L8.2 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-7 13a6 6 0 1 1 0-12 6 6 0 0 1 0 12z"/></svg><span>Capturar conta (câmera)</span></button>
     <button data-m="compartilhar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7l-6.7 3.4a3 3 0 1 0 0 3.2L15 17a3 3 0 1 0 3-1z"/></svg><span>Compartilhar</span></button>
     <button data-m="salvar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg><span>Salvar cálculo</span></button>
     <button data-m="recentes" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
@@ -270,6 +298,41 @@
       <div class="botoes"><button id="cpCancelar" class="sec">Cancelar</button><button id="cpOk" class="prim">Compartilhar</button></div>
     </div>
   </div>
+
+  <!-- capturar conta pela câmera -->
+  <section class="captura" id="captura" hidden data-etapa="cam" aria-label="Capturar conta">
+    <div class="cap-etapa" id="cap-cam">
+      <video id="capVideo" playsinline muted autoplay></video>
+      <div class="cap-mira"></div>
+      <p class="cap-msg" id="capMsg">Aponte para a conta e toque no botão.</p>
+      <div class="cap-barra">
+        <button class="cap-sec" id="capFechar">Cancelar</button>
+        <button class="cap-disparo" id="capFoto" aria-label="Tirar foto"><span></span></button>
+        <button class="cap-sec" id="capGaleria">Galeria</button>
+      </div>
+      <input type="file" id="capArquivo" accept="image/*" hidden>
+    </div>
+    <div class="cap-etapa" id="cap-ajuste" hidden>
+      <p class="cap-msg" id="capDica">Arraste os cantos verdes para enquadrar só a conta.</p>
+      <canvas id="capTela"></canvas>
+      <div class="cap-barra cap-barra4">
+        <button class="cap-sec" id="capRefazer">Outra foto</button>
+        <button class="cap-sec" id="capBorracha">Borracha</button>
+        <button class="cap-sec" id="capDesfazer">Desfazer</button>
+        <button class="cap-prim" id="capLer">Ler conta</button>
+      </div>
+    </div>
+    <div class="cap-etapa" id="cap-res" hidden>
+      <div class="cap-cartao">
+        <small>Li assim:</small>
+        <div class="cap-lido" id="capLido"></div>
+        <div class="cap-res" id="capRes"></div>
+        <p class="cap-obs">Se algo saiu diferente, coloque na folha e corrija escrevendo, rabiscando ou arrastando.</p>
+        <div class="botoes"><button class="sec" id="capVoltar">Ajustar de novo</button><button class="prim" id="capUsar">Colocar na folha</button></div>
+        <button class="cap-link" id="capFechar2">Cancelar</button>
+      </div>
+    </div>
+  </section>
   <!-- convite para instalar (cartão na abertura) -->
   <div class="cartao-instalar" id="cartaoInstalar" hidden role="dialog" aria-label="Instalar aplicativo">
     <button class="ci-x" id="ciX" aria-label="Fechar" title="Fechar"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
@@ -327,8 +390,10 @@
   <script src="recognizer.js"></script>
   <script src="mathcore.js"></script>
   <script src="editor.js"></script>
+  <script src="leitura.js"></script>
   <script src="app.js"></script>
   <script src="historico.js"></script>
   <script src="instalar.js"></script>
+  <script src="captura.js"></script>
 </body>
 </html>

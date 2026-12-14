@@ -1,8 +1,8 @@
 /* Calc à Mão — service worker (funciona offline)
  * Versão nova fica "esperando" até a pessoa tocar em "instalar" no aviso do app.
  */
-const CACHE = 'calcmao-v1.9.0';
-const FILES = ['./', 'index.html', 'app.js', 'historico.js', 'instalar.js', 'model.js', 'recognizer.js', 'mathcore.js', 'editor.js', 'manifest.webmanifest',
+const CACHE = 'calcmao-v2.0.0';
+const FILES = ['./', 'index.html', 'app.js', 'historico.js', 'instalar.js', 'captura.js', 'leitura.js', 'model.js', 'recognizer.js', 'mathcore.js', 'editor.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 // versões antigas não sabem mostrar o aviso: nesse caso a troca é automática (só desta vez)
 const SEM_AVISO = ['calcmao-v1.0.0', 'calcmao-v1.1.0', 'calcmao-v1.1.1'];
