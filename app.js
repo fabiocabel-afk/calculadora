@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -494,15 +494,19 @@
         if (R) {
           // escrito embaixo (ou em cima) do traço, mesmo fora do centro: é o denominador (ou numerador)
           const isOp = /[+\-×÷=%:·/]/.test(R.cls);
-          // não precisa estar certinho embaixo: vale até um "número de distância" para os lados
-          const tol = isOp ? 0.1 * s : Math.max(1.0 * uh, 0.8 * s);
-          const x0 = b.x - tol, x1 = b.x + b.w + tol;
-          const ov = Math.min(R.x + R.w, x1) - Math.max(R.x, x0);
-          if (isOp ? (cx(R) > x0 && cx(R) < x1) : ov > 0) {
-            const by = n._barY;
-            if (cyOf(R) > by + 0.05 * s && R.y > by - 0.3 * R.h && R.y < (db ? db.y + db.h : by) + 1.4 * uh) consider(n.den, areaD);
-            else if (cyOf(R) < by - 0.05 * s && R.y + R.h < by + 0.1 * s && R.y + R.h > (nb ? nb.y : by) - 1.4 * uh) consider(n.num, areaN);
-          }
+          // não precisa estar certinho embaixo: vale até um "número de distância" para os lados.
+          // Se o denominador (ou numerador) ainda está vazio esperando o número, vale QUALQUER coisa escrita
+          // embaixo (ou em cima) do traço, mesmo bem longe da caixinha.
+          const by = n._barY;
+          const denWaiting = !n.den.items.length || editor.cur.row === n.den;
+          const numWaiting = !n.num.items.length || editor.cur.row === n.num;
+          const tolD = isOp ? 0.1 * s : (denWaiting ? Math.max(2.5 * uh, 2 * s) : Math.max(1.0 * uh, 0.8 * s));
+          const tolN = isOp ? 0.1 * s : (numWaiting ? Math.max(2.5 * uh, 2 * s) : Math.max(1.0 * uh, 0.8 * s));
+          const ovWith = t => Math.min(R.x + R.w, b.x + b.w + t) - Math.max(R.x, b.x - t);
+          const okX = t => isOp ? (cx(R) > b.x - t && cx(R) < b.x + b.w + t) : ovWith(t) > 0;
+          const reachD = denWaiting ? 4 * uh : 1.4 * uh, reachN = numWaiting ? 4 * uh : 1.4 * uh;
+          if (okX(tolD) && cyOf(R) > by + 0.05 * s && R.y > by - 0.3 * R.h && R.y < (db ? db.y + db.h : by) + reachD) consider(n.den, areaD * (denWaiting ? 0.5 : 1));
+          else if (okX(tolN) && cyOf(R) < by - 0.05 * s && R.y + R.h < by + 0.1 * s && R.y + R.h > (nb ? nb.y : by) - reachN) consider(n.num, areaN * (numWaiting ? 0.5 : 1));
           return;
         }
         const x0 = b.x - 0.15 * s, x1 = b.x + b.w + 0.15 * s;
@@ -550,11 +554,13 @@
   function minusToFraction(R) {
     for (const m of minusNodes()) {
       const b = visBox(m), mcy = cyOf(b);
-      const tol = Math.max(0.3 * S, 0.25 * b.w);
+      const justDrawn = recent && recent.node === m; // traço acabou de ser feito: aceita o número bem mais longe
+      const tol = justDrawn ? Math.max(2.5 * userH(), 2 * S) : Math.max(0.3 * S, 0.25 * b.w);
       if (cx(R) < b.x - tol || cx(R) > b.x + b.w + tol) continue;
       const uh = userH();
-      const above = (R.y + R.h) < mcy - 0.04 * S && cyOf(R) < mcy - 0.3 * S && cyOf(R) > mcy - 2.4 * uh;
-      const below = R.y > mcy + 0.04 * S && cyOf(R) > mcy + 0.3 * S && cyOf(R) < mcy + 2.4 * uh;
+      const reach = justDrawn ? 4 * uh : 2.4 * uh;
+      const above = (R.y + R.h) < mcy - 0.04 * S && cyOf(R) < mcy - 0.3 * S && cyOf(R) > mcy - reach;
+      const below = R.y > mcy - 0.3 * R.h && cyOf(R) > mcy + 0.3 * S && cyOf(R) < mcy + reach;
       if (!above && !below) continue;
       const row = m.parentRow, i = row.items.indexOf(m);
       const f = { t: 'frac' }; f.num = CalcEditor.newRow(f); f.den = CalcEditor.newRow(f);
@@ -824,9 +830,9 @@
     // por último o que ficou embaixo de um traço (denominador)
     const bars = raws.filter(r => r.cls === '-');
     const underBar = r => r.cls !== '-' && r.cls !== '√' && bars.some(b => {
-      const t = 0.8 * rh;
+      const t = 2.5 * rh;
       const ov = Math.min(r.x + r.w, b.x + b.w + t) - Math.max(r.x, b.x - t);
-      return ov > 0 && cyOf(r) > b.y + b.h / 2 && r.y > b.y + b.h / 2 - 0.3 * r.h;
+      return ov > 0 && cyOf(r) > b.y + b.h / 2 && r.y > b.y + b.h / 2 - 0.3 * r.h && r.y < b.y + 4 * rh;
     });
     const phase = r => r.cls === '-' ? 1 : r.cls === '√' ? 2 : underBar(r) ? 3 : 0;
     raws.sort((a, b) => phase(a) - phase(b) || a.x - b.x);
