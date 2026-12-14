@@ -161,6 +161,31 @@
   .ctitulo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   [data-theme="dark"] .ctitulo { color: #d7b8ef; }
   .cpprev { display: block; width: 100%; max-height: 34vh; object-fit: contain; border-radius: 12px; background: #f4eff8; margin: 8px 0 2px; }
+  /* ---------- instalar ---------- */
+  .menu .m-instalar { color: var(--roxo); font-weight: 700; }
+  [data-theme="dark"] .menu .m-instalar { color: #d7b8ef; }
+  .menu .m-instalar[hidden] { display: none; }
+  .cartao-instalar { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); transform: translateX(-50%); z-index: 35; width: min(420px, calc(100vw - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 16px 16px 14px; background: var(--card); border: 1px solid var(--card-border); border-left: 5px solid var(--roxo); border-radius: 16px; box-shadow: 0 10px 30px rgba(40,10,60,.3); animation: ci-sobe .28s cubic-bezier(.4,0,.2,1); }
+  .cartao-instalar[hidden] { display: none; }
+  @keyframes ci-sobe { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  .ci-topo { display: flex; align-items: center; gap: 12px; padding-right: 26px; }
+  .ci-topo img { display: block; width: 46px; height: 46px; border-radius: 11px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  .ci-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .ci-texto strong { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .ci-texto small { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+  .ci-instalar { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; background: var(--roxo); color: #fff; font: inherit; font-weight: 700; font-size: 15px; padding: 11px 14px; border: 0; border-radius: 11px; cursor: pointer; }
+  .ci-instalar svg { width: 20px; height: 20px; fill: currentColor; }
+  .ci-x { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--key); color: var(--muted); cursor: pointer; }
+  .ci-x svg { width: 16px; height: 16px; fill: currentColor; }
+  .modal.centro { align-items: center; padding: 16px; }
+  .modal.centro .caixa { border-radius: 18px; }
+  .dtexto { color: var(--ink); font-size: 15px; line-height: 1.5; margin: 8px 0 0; }
+  .instru-corpo { color: var(--ink); font-size: 15px; line-height: 1.5; margin-top: 8px; }
+  .instru-corpo p { margin: 0 0 10px; }
+  .instru-corpo ol { margin: 0; padding-left: 20px; }
+  .instru-corpo li { margin: 0 0 8px; }
+  .instru-corpo b { color: var(--roxo); }
+  [data-theme="dark"] .instru-corpo b { color: #d7b8ef; }
   /* ---------- aviso rápido ---------- */
   .toast { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 50; background: #2a2233; color: #fff; padding: 12px 18px; border-radius: 14px; font-size: 15px; box-shadow: 0 8px 30px rgba(0,0,0,.3); max-width: 90vw; text-align: center; }
   .toast.err { background: var(--rosa); }
@@ -203,6 +228,7 @@
 
 
   <div class="menu" id="menu" hidden role="menu">
+    <button id="menuInstalar" class="m-instalar" role="menuitem" hidden><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-3 6-6-1.4-1.4-3.6 3.6V3h-2v10.2L7.4 9.6 6 11l6 6z"/></svg><span>Instalar aplicativo</span></button>
     <button data-m="compartilhar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7l-6.7 3.4a3 3 0 1 0 0 3.2L15 17a3 3 0 1 0 3-1z"/></svg><span>Compartilhar</span></button>
     <button data-m="salvar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg><span>Salvar cálculo</span></button>
     <button data-m="recentes" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
@@ -244,6 +270,31 @@
       <div class="botoes"><button id="cpCancelar" class="sec">Cancelar</button><button id="cpOk" class="prim">Compartilhar</button></div>
     </div>
   </div>
+  <!-- convite para instalar (cartão na abertura) -->
+  <div class="cartao-instalar" id="cartaoInstalar" hidden role="dialog" aria-label="Instalar aplicativo">
+    <button class="ci-x" id="ciX" aria-label="Fechar" title="Fechar"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+    <div class="ci-topo">
+      <img src="icons/icon-192.png" alt="" width="46" height="46">
+      <span class="ci-texto"><strong>Instale o aplicativo</strong><small>Fica na tela inicial, abre rápido e funciona sem internet.</small></span>
+    </div>
+    <button class="ci-instalar" id="ciInstalar"><svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-3 6-6-1.4-1.4-3.6 3.6V3h-2v10.2L7.4 9.6 6 11l6 6z"/></svg><span>Instalar</span></button>
+  </div>
+  <!-- X do cartão: mais tarde ou não ver mais -->
+  <div class="modal centro" id="dispVeu" hidden>
+    <div class="caixa dialogo" role="dialog" aria-labelledby="dispTit">
+      <h3 id="dispTit">Convite para instalar</h3>
+      <p class="dtexto">Posso mostrar este convite de novo na próxima vez que você abrir, ou paro de mostrar? Ele continua sempre disponível no menu ☰, enquanto o app não estiver instalado.</p>
+      <div class="botoes"><button id="dispMaisTarde" class="sec">Instalar mais tarde</button><button id="dispNaoVer" class="prim">Não ver mais</button></div>
+    </div>
+  </div>
+  <!-- instruções de instalação por ambiente (quando não há instalação nativa) -->
+  <div class="modal centro" id="instruVeu" hidden>
+    <div class="caixa dialogo" role="dialog" aria-labelledby="instruTit">
+      <h3 id="instruTit">Como instalar</h3>
+      <div class="instru-corpo" id="instruCorpo"></div>
+      <div class="botoes"><button id="instruFechar" class="sec">Fechar</button><button id="instruAbrir" class="prim" hidden>Abrir no navegador</button></div>
+    </div>
+  </div>
   <div class="toast" id="toast" hidden></div>
 
   <div class="keypad" id="keypad" role="group" aria-label="Teclado da calculadora">
@@ -278,5 +329,6 @@
   <script src="editor.js"></script>
   <script src="app.js"></script>
   <script src="historico.js"></script>
+  <script src="instalar.js"></script>
 </body>
 </html>
