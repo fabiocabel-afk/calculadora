@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.6.1';
+  const VERSION = '1.7.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -13,7 +13,8 @@
   const STORE_KEY = 'calcmao.v2.conta';
 
   const $ = s => document.querySelector(s);
-  const cv = $('#cv'), ctx = cv.getContext('2d');
+  const cv = $('#cv');
+  let ctx = cv.getContext('2d'); // trocado temporariamente ao gerar a imagem de compartilhar
   const sheet = $('#sheet');
   const elExpr = $('#expr'), elRes = $('#res'), elSub = $('#sub'), elTotal = $('#total');
   const zoomBtn = $('#zoomBtn');
@@ -1002,6 +1003,7 @@
 
   function afterChange(follow) {
     document.body.classList.remove('drawing');
+    if (window.CalcHist) try { window.CalcHist.onChange(); } catch (_) { /* histórico não pode travar a conta */ }
     relayout();
     document.body.classList.toggle('has-content', !editor.isEmpty());
     recompute();
@@ -1045,6 +1047,7 @@
   function clearAll() {
     if (editor.isEmpty() && !pending.length) return;
     snapshot();
+    if (window.CalcHist) try { window.CalcHist.onClear(); } catch (_) { /* ok */ } // guarda a conta nos recentes antes de limpar
     pending = []; clearTimeout(timer); recent = null;
     editor.reset(); viewX = 0; viewY = 0; Z = 1; clampView();
     afterChange(false);
@@ -1059,7 +1062,7 @@
   function updateButtons() { $('#undoBtn').disabled = !undoStack.length; }
   function setTheme(dark) {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('#themeBtn').setAttribute('aria-pressed', dark ? 'true' : 'false');
+    const tt = $('#temaTxt'); if (tt) tt.textContent = dark ? 'Modo claro' : 'Modo escuro';
     const mc = document.querySelector('meta[name="theme-color"]');
     if (mc) mc.setAttribute('content', dark ? '#1a1421' : '#642A90');
     draw();
@@ -1067,7 +1070,6 @@
 
   $('#undoBtn').addEventListener('click', undo);
   $('#clearBtn').addEventListener('click', clearAll);
-  $('#themeBtn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme !== 'dark'));
   $('#kbBtn').addEventListener('click', () => setKeyboard(!kbOpen));
   $('#keypad').addEventListener('pointerdown', e => {
     const b = e.target.closest('button[data-k]');
@@ -1077,6 +1079,9 @@
     pressKey(b.dataset.k);
   });
   window.addEventListener('keydown', e => {
+    // digitando nome/observação, ou com o painel de cálculos aberto: o teclado não vai para a conta
+    if (e.target && e.target.closest && e.target.closest('input, textarea, .painel, .modal')) return;
+    if (document.body.classList.contains('painel-aberto')) return;
     if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const map = { '*': '×', '/': '÷', '^': 'pow', 'Backspace': 'back', 'ArrowLeft': 'left', 'ArrowRight': 'right', 'Tab': 'next', 'Escape': 'close', 'Enter': '=', 'X': 'x', 'r': 'sqrt', 'R': 'sqrt', 'f': 'frac', 'F': 'frac' };
@@ -1090,6 +1095,69 @@
   window.addEventListener('resize', resize);
   if ('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(sheet);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
+
+  // ---------------- imagem do cálculo (para compartilhar) ----------------
+  function wrapText(c, text, maxW) {
+    const out = [];
+    String(text || '').split(/\n/).forEach(par => {
+      let line = '';
+      par.split(/\s+/).forEach(w => {
+        const t = line ? line + ' ' + w : w;
+        if (c.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t;
+      });
+      out.push(line);
+    });
+    return out;
+  }
+  function renderCalcImage(tree, info) {
+    info = info || {};
+    const W0 = 1080, pad = 64, inner = W0 - 2 * pad;
+    const ed = new CalcEditor.Editor(); ed.load(tree);
+    const m0 = ed.measure(100);
+    const sc = Math.min(1.2, (inner - 80) / Math.max(m0.w, 1), 520 / Math.max(m0.asc + m0.desc, 1));
+    const s = 100 * sc, m = ed.measure(s);
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+    g.font = '700 54px ' + FONT; const titleLines = wrapText(g, info.title || 'Cálculo', inner - 40).slice(0, 3);
+    g.font = '400 38px ' + FONT; const noteLines = info.note ? wrapText(g, info.note, inner - 80).slice(0, 14) : [];
+    g.font = '700 64px ' + FONT; const resLines = wrapText(g, info.res || '', inner - 80).slice(0, 3);
+    const headH = 150 + titleLines.length * 66;
+    const mathH = m.asc + m.desc + 90;
+    const cardH = mathH + resLines.length * 78 + 40 + (noteLines.length ? noteLines.length * 50 + 70 : 0) + 30;
+    const H0 = headH + cardH + 140;
+    c.width = W0; c.height = H0;
+    g.fillStyle = '#f4eff8'; g.fillRect(0, 0, W0, H0);
+    g.fillStyle = '#642A90'; g.fillRect(0, 0, W0, headH);
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '600 34px ' + FONT; g.fillText('Calc à Mão', pad, 78);
+    g.fillStyle = '#99CC33'; g.fillRect(pad, 98, 70, 8);
+    g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; titleLines.forEach((l, i) => g.fillText(l, pad, 178 + i * 66));
+    // cartão branco
+    const cy0 = headH + 40;
+    g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect ? g.roundRect(pad, cy0, inner, cardH, 28) : g.rect(pad, cy0, inner, cardH); g.fill();
+    g.fillStyle = '#642A90'; g.fillRect(pad, cy0 + 24, 8, cardH - 48);
+    // a conta, desenhada igual na folha
+    const base = cy0 + 50 + m.asc;
+    const x0 = pad + (inner - m.w) / 2;
+    const old = { ctx, S, roles };
+    try {
+      ctx = g; S = s;
+      const Lx = ed.layout(x0, base, s);
+      const rr = MathCore.computeItems(ed.items());
+      roles = new Map(); if (rr.roles) rr.roles.forEach((v, sym) => { if (sym && sym.node) roles.set(sym.node, v); });
+      Lx.symbols.forEach(sy => drawSymbol(sy, 1e15, '#2a2233'));
+    } finally { ctx = old.ctx; S = old.S; roles = old.roles; }
+    let y = cy0 + mathH + 56;
+    g.fillStyle = '#642A90'; g.font = '700 64px ' + FONT;
+    g.textAlign = 'center'; resLines.forEach(l => { g.fillText(l, W0 / 2, y); y += 78; }); g.textAlign = 'left';
+    if (noteLines.length) {
+      y += 10; g.fillStyle = '#ece6f2'; g.fillRect(pad + 40, y - 20, inner - 80, 2); y += 40;
+      g.fillStyle = '#4b4257'; g.font = '400 38px ' + FONT; noteLines.forEach(l => { g.fillText(l, pad + 40, y); y += 50; });
+    }
+    g.fillStyle = '#7c7287'; g.font = '400 30px ' + FONT;
+    g.fillText(info.date || '', pad, H0 - 50);
+    return c;
+  }
 
   // ---------------- tela acesa enquanto usa ----------------
   // Mantém a tela acesa enquanto a pessoa usa; depois de 70 s sem tocar, solta e o celular segue o tempo de bloqueio dele.
@@ -1143,6 +1211,23 @@
       setInterval(checar, 30 * 60 * 1000);
     }).catch(() => { /* sem offline */ });
   })();
+
+  // ligação com o histórico / salvos (historico.js)
+  window.__calcApi = {
+    state() {
+      const t = elTotal.dataset.state;
+      return { ok: ['ok', 'true', 'false', 'warn'].includes(t) && !editor.isEmpty() && elRes.textContent !== '?', empty: editor.isEmpty(), tree: editor.toJSON(), expr: elExpr.textContent, res: elRes.textContent, sub: elSub.textContent };
+    },
+    loadTree(tree) {
+      if (pending.length) { clearTimeout(timer); pending = []; }
+      snapshot(); recent = null;
+      editor.load(tree); editor.cleanup();
+      Z = 1; viewY = 0; viewX = 0;
+      afterChange(true);
+    },
+    renderImage: renderCalcImage,
+    setTheme, isDark: () => document.documentElement.dataset.theme === 'dark'
+  };
 
   // gancho para testes automatizados
   window.__calc = {

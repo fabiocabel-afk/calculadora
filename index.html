@@ -39,7 +39,6 @@
   .ibtn:active { background: rgba(255,255,255,.28); }
   .ibtn:disabled { opacity: .35; }
   .ibtn svg { width: 22px; height: 22px; fill: currentColor; }
-  #themeBtn .moon { display: none; } [data-theme="dark"] #themeBtn .moon { display: block; } [data-theme="dark"] #themeBtn .sun { display: none; }
 
   .upd { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 12px 14px; border: 0; border-radius: 14px; background: var(--verde); color: #23310a; font: inherit; font-size: 15px; text-align: left; cursor: pointer; box-shadow: var(--shadow); opacity: 0; transform: translateY(-8px); transition: opacity .25s, transform .25s; }
   .upd.on { opacity: 1; transform: none; }
@@ -91,6 +90,76 @@
   .keypad .frac i { display: block; width: 14px; height: 2px; background: currentColor; margin: 2px 0; }
   .keypad .var { font-family: "Cambria Math", Georgia, serif; font-style: italic; }
   .keypad .wide { grid-column: span 2; font-size: 15px; }
+
+  /* ---------- menu (hambúrguer) ---------- */
+  .menu { position: fixed; top: calc(60px + env(safe-area-inset-top)); right: 10px; z-index: 30; min-width: 230px; background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; box-shadow: 0 12px 40px rgba(40,10,60,.28); padding: 6px; }
+  .menu[hidden] { display: none; }
+  .menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 12px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; border-radius: 10px; cursor: pointer; text-align: left; }
+  .menu button:active, .menu button:hover { background: var(--key); }
+  .menu svg { width: 22px; height: 22px; fill: var(--roxo); flex: none; }
+  [data-theme="dark"] .menu svg { fill: #d7b8ef; }
+  .menu hr { border: 0; border-top: 1px solid var(--card-border); margin: 4px 6px; }
+  .menu .sun-i { display: none; } [data-theme="dark"] .menu .sun-i { display: block; } [data-theme="dark"] .menu .moon-i { display: none; }
+  /* ---------- painel de cálculos ---------- */
+  .painel { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: flex; flex-direction: column; }
+  .painel[hidden] { display: none; }
+  .ptop { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: var(--roxo); color: #fff; }
+  [data-theme="dark"] .ptop { background: #2a1840; }
+  .ptop h2 { margin: 0; font-size: 19px; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pvolta { width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: #fff; display: grid; place-items: center; cursor: pointer; }
+  .pvolta svg { width: 22px; height: 22px; fill: currentColor; }
+  .abas[hidden] { display: none; }
+  .abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+  .abas button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border-radius: 12px; border: 1.5px solid var(--card-border); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 0 6px; }
+  .abas button svg { width: 19px; height: 19px; fill: var(--roxo); flex: none; }
+  [data-theme="dark"] .abas button svg { fill: #d7b8ef; }
+  .abas button.on { background: var(--roxo); border-color: var(--roxo); color: #fff; }
+  .abas button.on svg { fill: #fff; }
+  .lista, .detalhe { flex: 1; overflow-y: auto; touch-action: pan-y; padding: 0 12px calc(16px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+  .lista[hidden], .detalhe[hidden] { display: none; }
+  .card { display: flex; align-items: stretch; gap: 10px; background: var(--card); border: 1px solid var(--card-border); border-left: 5px solid var(--roxo); border-radius: 14px; padding: 12px 8px 12px 14px; margin-bottom: 10px; box-shadow: var(--shadow); cursor: pointer; }
+  [data-theme="dark"] .card { border-left-color: var(--accent); }
+  .card .info { flex: 1; min-width: 0; }
+  .card .tit { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .exp { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .card .res { color: var(--roxo); font-weight: 700; font-size: 18px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [data-theme="dark"] .card .res { color: #d7b8ef; }
+  .card .data { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; gap: 8px; align-items: center; }
+  .card .tag { font-size: 11px; font-weight: 700; color: #fff; background: var(--roxo); border-radius: 6px; padding: 1px 6px; }
+  .estrela { width: 44px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; border-radius: 10px; flex: none; }
+  .estrela svg { width: 26px; height: 26px; fill: none; stroke: var(--muted); stroke-width: 1.6; }
+  .estrela.on svg { fill: var(--laranja); stroke: var(--laranja); }
+  .vazio { text-align: center; color: var(--muted); padding: 50px 20px; font-size: 15px; line-height: 1.5; }
+  .vazio svg { width: 46px; height: 46px; fill: var(--card-border); display: block; margin: 0 auto 10px; }
+  .detalhe .prev { width: 100%; border-radius: 14px; box-shadow: var(--shadow); display: block; margin: 4px 0 14px; background: #fff; }
+  .detalhe label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+  .detalhe input, .detalhe textarea, .caixa input, .caixa textarea { width: 100%; box-sizing: border-box; border: 1.5px solid var(--card-border); border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 16px; background: var(--card); color: var(--ink); resize: vertical; }
+  .detalhe input:focus, .detalhe textarea:focus, .caixa input:focus, .caixa textarea:focus { outline: none; border-color: var(--roxo); }
+  .dbotoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0 8px; }
+  .dbotoes button, .botoes button { height: 48px; border-radius: 12px; border: 0; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .dbotoes button svg { width: 20px; height: 20px; fill: currentColor; }
+  .prim { background: var(--roxo); color: #fff; }
+  .sec { background: var(--key); color: var(--roxo); }
+  [data-theme="dark"] .sec { color: #dcc0f2; }
+  .perigo { background: #fde4ee; color: var(--rosa); }
+  [data-theme="dark"] .perigo { background: #3a1a29; }
+  .dbotoes .largo { grid-column: span 2; }
+  .dmeta { color: var(--muted); font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  /* ---------- janela salvar ---------- */
+  .modal { position: fixed; inset: 0; z-index: 40; background: rgba(20,8,30,.45); display: flex; align-items: flex-end; justify-content: center; }
+  .modal[hidden] { display: none; }
+  .caixa { width: 100%; max-width: 520px; background: var(--card); border-radius: 20px 20px 0 0; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 40px rgba(0,0,0,.25); }
+  .caixa h3 { margin: 0 0 4px; font-size: 19px; color: var(--roxo); }
+  [data-theme="dark"] .caixa h3 { color: #d7b8ef; }
+  .caixa label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 4px; }
+  .caixa small { font-weight: 400; }
+  .sconta { margin: 0; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+  /* ---------- aviso rápido ---------- */
+  .toast { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 50; background: #2a2233; color: #fff; padding: 12px 18px; border-radius: 14px; font-size: 15px; box-shadow: 0 8px 30px rgba(0,0,0,.3); max-width: 90vw; text-align: center; }
+  .toast.err { background: var(--rosa); }
+  .toast.ok { background: #4f7a12; }
+  .toast[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -102,10 +171,7 @@
     <div class="actions">
       <button class="ibtn" id="undoBtn" title="Desfazer" aria-label="Desfazer"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0 1 12.5 10.5c3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></button>
       <button class="ibtn" id="clearBtn" title="Limpar a folha" aria-label="Limpar a folha"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
-      <button class="ibtn" id="themeBtn" title="Modo claro / escuro" aria-label="Modo claro ou escuro" aria-pressed="false">
-        <svg class="sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM3.5 4.9l1.4-1.4 2.1 2.1-1.4 1.4zm13.5 13.6 1.4-1.4 2.1 2.1-1.4 1.4zM1 11h3v2H1zm19 0h3v2h-3zM3.5 19.1l2.1-2.1 1.4 1.4-2.1 2.1zM17 5.6l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg>
-        <svg class="moon" viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20c4.3 0 8-2.7 9.4-6.6A8 8 0 0 1 12.3 2z"/></svg>
-      </button>
+      <button class="ibtn" id="menuBtn" title="Menu" aria-label="Abrir menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6h18v2.2H3zm0 4.9h18v2.2H3zm0 4.9h18V18H3z"/></svg></button>
     </div>
   </header>
 
@@ -127,6 +193,41 @@
     <button class="zoombtn" id="zoomBtn" hidden title="Centralizar a conta" aria-label="Centralizar a conta"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg><span id="zoomPct"></span></button>
     <button class="kbfab" id="kbBtn" title="Teclado" aria-label="Abrir teclado" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM11 8h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zM7 13H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg></button>
   </main>
+
+
+  <div class="menu" id="menu" hidden role="menu">
+    <button data-m="salvar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg><span>Salvar cálculo</span></button>
+    <button data-m="recentes" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
+    <button data-m="salvos" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Salvos</span></button>
+    <button data-m="favoritos" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg><span>Favoritos</span></button>
+    <hr>
+    <button data-m="tema" role="menuitem"><svg class="moon-i" viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20c4.3 0 8-2.7 9.4-6.6A8 8 0 0 1 12.3 2z"/></svg><svg class="sun-i" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM3.5 4.9l1.4-1.4 2.1 2.1-1.4 1.4zm13.5 13.6 1.4-1.4 2.1 2.1-1.4 1.4zM1 11h3v2H1zm19 0h3v2h-3zM3.5 19.1l2.1-2.1 1.4 1.4-2.1 2.1zM17 5.6l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><span id="temaTxt">Modo escuro</span></button>
+  </div>
+
+  <section class="painel" id="painel" hidden aria-label="Meus cálculos">
+    <div class="ptop">
+      <button class="pvolta" id="pVoltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
+      <h2 id="pTitulo">Meus cálculos</h2>
+    </div>
+    <div class="abas" id="abas" role="tablist">
+      <button data-aba="recentes" role="tab"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
+      <button data-aba="salvos" role="tab"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Salvos</span></button>
+      <button data-aba="favoritos" role="tab"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg><span>Favoritos</span></button>
+    </div>
+    <div class="lista" id="lista"></div>
+    <div class="detalhe" id="detalhe" hidden></div>
+  </section>
+
+  <div class="modal" id="modalSalvar" hidden>
+    <div class="caixa" role="dialog" aria-labelledby="sTit">
+      <h3 id="sTit">Salvar cálculo</h3>
+      <p class="sconta" id="sConta"></p>
+      <label>Nome<input id="sNome" maxlength="60" autocomplete="off" placeholder="Ex.: Conta da padaria"></label>
+      <label>Observação <small>(opcional — aparece ao compartilhar)</small><textarea id="sObs" maxlength="600" rows="3" placeholder="Escreva um texto sobre este cálculo"></textarea></label>
+      <div class="botoes"><button id="sCancelar" class="sec">Cancelar</button><button id="sOk" class="prim">Salvar</button></div>
+    </div>
+  </div>
+  <div class="toast" id="toast" hidden></div>
 
   <div class="keypad" id="keypad" role="group" aria-label="Teclado da calculadora">
     <button class="fn" data-k="sqrt" title="Raiz">√▢</button>
@@ -159,5 +260,6 @@
   <script src="mathcore.js"></script>
   <script src="editor.js"></script>
   <script src="app.js"></script>
+  <script src="historico.js"></script>
 </body>
 </html>
