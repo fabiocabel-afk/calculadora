@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -286,12 +286,17 @@
   let lp = null, drag = null;
   const LONG_MS = 450;
   function symbolAt(p) {
-    const pad = 6 / Z; let best = null;
+    const pad = 14 / Z; let best = null;
     forEachNode(editor.root, n => {
       if (n.t !== 'ch') return;
       const b = visBox(n); if (!b) return;
       const bb = { x: b.x - pad, y: Math.min(b.y, b.y + b.h / 2 - 8 / Z) - pad, w: b.w + 2 * pad, h: Math.max(b.h, 16 / Z) + 2 * pad };
-      if (p.x >= bb.x && p.x <= bb.x + bb.w && p.y >= bb.y && p.y <= bb.y + bb.h) { const a = bb.w * bb.h; if (!best || a < best.a) best = { n, a, b }; }
+      if (p.x >= bb.x && p.x <= bb.x + bb.w && p.y >= bb.y && p.y <= bb.y + bb.h) {
+        // o mais perto do dedo (dentro da caixa conta como distância zero; empate: centro mais próximo)
+        const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.h));
+        const a = Math.hypot(dx, dy) * 1000 + Math.hypot(p.x - (b.x + b.w / 2), p.y - (b.y + b.h / 2));
+        if (!best || a < best.a) best = { n, a, b };
+      }
     });
     return best;
   }
@@ -312,7 +317,8 @@
     const n = d.node;
     editor.removeNode(n); editor.cleanup(); relayout();
     const R = { cls: n.c, x: d.x - d.offX, y: d.y - d.offY, w: d.box.w, h: d.box.h, strokes: [] };
-    const res = insertRaw(R);
+    editor.setCursorIn(editor.root); // nada "esperando": o símbolo vai exatamente onde foi solto
+    const res = insertRaw(R, true);
     if (res && res.node && n.fixed) res.node.fixed = n.fixed;
     recent = null;
     editor.cleanup();
@@ -343,7 +349,7 @@
     activePointer = e.pointerId;
     document.body.classList.add('drawing');
     clearTimeout(timer); clearTimeout(settleTimer);
-    current = [ptOf(e)];
+    current = [ptOf(e)]; current._t0 = performance.now();
     cancelLongPress();
     const hit = symbolAt(current[0]);
     if (hit) lp = { hit, p: current[0], sx: e.clientX, sy: e.clientY, timer: setTimeout(startDrag, LONG_MS) };
@@ -385,6 +391,12 @@
     activePointer = null;
     cancelLongPress();
     if (drag) { finishDrag(); return; }
+    // segurou parado (sem desenhar nada): não é um ponto, a pessoa queria selecionar
+    if (current && performance.now() - (current._t0 || 0) > LONG_MS && HandRec.pathLen(current) < 6 / Z) {
+      current = null; draw();
+      if (pending.length) { clearTimeout(timer); timer = setTimeout(processPending, WAIT_MS); } else if (anyFloat()) scheduleSettle();
+      return;
+    }
     if (current) {
       if (current.length === 1) current.push({ x: current[0].x + 0.5 / Z, y: current[0].y + 0.5 / Z });
       pending.push(current); current = null;
@@ -572,8 +584,8 @@
         }
         const x0 = b.x - 0.15 * s, x1 = b.x + b.w + 0.15 * s;
         if (pt.x < x0 || pt.x > x1) return;
-        if (pt.y < n._barY && pt.y > (nb ? nb.y : b.y) - 0.6 * s) consider(n.num, areaN);
-        if (pt.y > n._barY && pt.y < (db ? db.y + db.h : b.y + b.h) + 0.6 * s) consider(n.den, areaD);
+        if (pt.y < n._barY && pt.y > (nb ? nb.y : b.y) - 0.3 * s) consider(n.num, areaN);
+        if (pt.y > n._barY && pt.y < (db ? db.y + db.h : b.y + b.h) + 0.3 * s) consider(n.den, areaD);
       } else if (n.t === 'sqrt') {
         const rad = L.symbols.find(q => q.node === n && q.cls === '√'); if (!rad) return;
         // parêntese: fica dentro da raiz se foi escrito debaixo do "telhado" dela; fora se passou da ponta ou é maior que ela
@@ -682,7 +694,7 @@
     return null;
   }
 
-  function insertRaw(R) {
+  function insertRaw(R, drop) {
     const now = performance.now();
     const uh = userH();
     if (R.cls === '-') {
@@ -739,7 +751,7 @@
     }
     // linha onde o símbolo cai (principal, numerador, denominador, raiz...)
     const anchor = R.cls === '√' ? { x: R.x + 0.15 * R.w, y: R.y + 0.7 * R.h } : { x: cx(R), y: cyOf(R) };
-    let row = regionFor(anchor, R.cls === '√' ? null : R);
+    let row = regionFor(anchor, (R.cls === '√' || drop) ? null : R); // ao soltar um símbolo arrastado vale o ponto exato
     let idx = indexByX(row, R.cls === '√' ? R.x : cx(R));
     if (R.cls === '√') {
       // conteúdo que ficou debaixo da raiz entra nela — procura do nível de fora para dentro
