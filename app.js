@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.3.0';
+  const VERSION = '1.3.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -278,6 +278,7 @@
     }
     if (gestureLock) return;
     activePointer = e.pointerId;
+    document.body.classList.add('drawing');
     clearTimeout(timer); clearTimeout(settleTimer);
     current = [ptOf(e)];
     draw();
@@ -400,9 +401,18 @@
         const pad = (capLike(groups[i], B) || capLike(groups[j], A)) ? 0.25 * rh : 0.06 * rh;
         if (!strokesClose(A, B, pad)) continue;
         if (Math.max(A.w, A.h) < 0.26 * rh || Math.max(B.w, B.h) < 0.26 * rh) continue;
+        // só junta se um estiver por cima do outro (não basta encostar: "2" encostado no "+" não é "4")
+        const ovx = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x);
+        // perna do 4: um traço vertical encostado na lateral do outro pedaço
+        const stem = (g, Bx, O) => g.length === 1 && HandRec.isVLine(g[0], rh) && Bx.x > O.x - 0.15 * rh && Bx.x < O.x + O.w + 0.15 * rh &&
+          (Math.min(Bx.y + Bx.h, O.y + O.h) - Math.max(Bx.y, O.y)) > 0.5 * Math.min(Bx.h, O.h);
+        const isStem = stem(groups[i], A, B) || stem(groups[j], B, A);
+        if (ovx < 0.3 * Math.max(4, Math.min(A.w, B.w)) && !isStem) continue;
+        const CB = bboxOf(groups[i].concat(groups[j]));
+        if (CB.w > 1.15 * CB.h) continue;
         const comb = groups[i].concat(groups[j]);
         const rc = HandRec.classify(comb, { refH: rh });
-        if (!/[0-9+%x]/.test(rc.cls) || rc.conf < 0.85) continue;
+        if (!/[0-9+%x]/.test(rc.cls) || rc.conf < (isStem && ovx < 0 ? 0.9 : 0.85)) continue;
         const ra = HandRec.classify(groups[i], { refH: rh }), rb = HandRec.classify(groups[j], { refH: rh });
         if (rc.conf >= Math.min(ra.conf, rb.conf)) { groups[i] = comb; groups.splice(j, 1); changed = true; }
       }
@@ -741,11 +751,17 @@
       const b = bboxOf(g);
       const r = classifyGroup(g, rh);
       return { cls: r.cls, conf: r.conf, x: b.x, y: b.y, w: b.w, h: b.h, strokes: g };
-    }).concat(reinsert).sort((a, b) => {
-      // raiz e traços primeiro (podem virar fração/raiz), depois o resto da esquerda para a direita
-      const pa = a.cls === '√' ? 0 : a.cls === '-' ? 1 : 2, pb = b.cls === '√' ? 0 : b.cls === '-' ? 1 : 2;
-      return pa - pb || a.x - b.x;
+    }).concat(reinsert);
+    // ordem quando tudo foi escrito de uma vez: primeiro o que está na linha / em cima,
+    // depois os traços e raízes (que viram fração/raiz em volta do que já existe),
+    // por último o que ficou embaixo de um traço (denominador)
+    const bars = raws.filter(r => r.cls === '-');
+    const underBar = r => r.cls !== '-' && r.cls !== '√' && bars.some(b => {
+      const ov = Math.min(r.x + r.w, b.x + b.w) - Math.max(r.x, b.x);
+      return ov >= 0.4 * Math.max(r.w, 2) && r.y > b.y + b.h / 2 - 0.15 * S;
     });
+    const phase = r => r.cls === '-' ? 1 : r.cls === '√' ? 2 : underBar(r) ? 3 : 0;
+    raws.sort((a, b) => phase(a) - phase(b) || a.x - b.x);
     let last = null;
     if (window.__calcLog) window.__calcLog.push({ n: strokes.length, kept: keep.length, raws: raws.map(r => r.cls + '@' + Math.round(r.x) + ',' + Math.round(r.y) + ' ' + Math.round(r.w) + 'x' + Math.round(r.h) + ' p' + (r.conf || 0).toFixed(2)) });
     for (const R of raws) {
@@ -836,6 +852,7 @@
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 
   function afterChange(follow) {
+    document.body.classList.remove('drawing');
     relayout();
     document.body.classList.toggle('has-content', !editor.isEmpty());
     recompute();

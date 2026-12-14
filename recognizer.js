@@ -502,7 +502,7 @@
     return (ratio > 2.6 && reversals(s) >= 4) || (ratio > 4.2 && reversals(s) >= 3);
   }
 
-  const API = { raster, cnn, classify, recognizeP, isScribble, isLine, isHLine, lineInfo, bboxOf, pathLen, sample, reversals, radicalInfo, TEMPLATES, BASE };
+  const API = { raster, cnn, classify, recognizeP, isScribble, isLine, isHLine, isVLine, lineInfo, bboxOf, pathLen, sample, reversals, radicalInfo, TEMPLATES, BASE };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.HandRec = API;
 })(typeof window !== 'undefined' ? window : globalThis);

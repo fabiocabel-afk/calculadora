@@ -61,7 +61,7 @@
   .sheet { position: relative; flex: 1; margin: 0 12px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); border: 1px solid var(--card-border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
   #cv { position: absolute; inset: 0; touch-action: none; cursor: crosshair; display: block; }
   .hint { position: absolute; left: 0; right: 0; top: 38%; text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; opacity: .8; transition: opacity .3s; padding: 0 20px; }
-  body.has-content .hint, body.kb-open .hint { opacity: 0; }
+  body.has-content .hint, body.kb-open .hint, body.drawing .hint { opacity: 0; }
   .zoombtn { position: absolute; left: 12px; bottom: 14px; z-index: 3; height: 36px; padding: 0 14px; border-radius: 18px; border: 0; background: var(--card); color: var(--roxo); font: inherit; font-weight: 700; font-size: 14px; box-shadow: var(--shadow); cursor: pointer; }
   [data-theme="dark"] .zoombtn { color: #dcc0f2; }
   .zoombtn[hidden] { display: none; }
