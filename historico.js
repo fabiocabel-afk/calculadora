@@ -90,6 +90,7 @@
     const m = b.dataset.m;
     if (m === 'tema') A.setTheme(!A.isDark());
     else if (m === 'salvar') abrirSalvar();
+    else if (m === 'compartilhar') abrirCompartilhar();
     else abrirPainel(m);
   });
 
@@ -104,9 +105,10 @@
       registrarRecente();
       tree = st.tree; expr = st.expr; res = st.res;
     }
-    salvarDe = { tree, expr, res };
+    salvarDe = { tree, expr, res, daFolha: !deItem };
     $('#sConta').textContent = expr + '  ' + (res || '');
-    $('#sNome').value = ''; $('#sObs').value = '';
+    const ab = !deItem && itemAberto();
+    $('#sNome').value = ab ? ab.name : ''; $('#sObs').value = ab ? (ab.note || '') : '';
     $('#modalSalvar').hidden = false;
     setTimeout(() => $('#sNome').focus(), 60);
   }
@@ -120,6 +122,7 @@
     if (!nome) { aviso('Dê um nome para o cálculo.', 'err'); $('#sNome').focus(); return; }
     const e = { id: novoId(), kind: 'saved', name: nome, note: $('#sObs').value.trim(), tree: salvarDe.tree, expr: salvarDe.expr, res: salvarDe.res, date: new Date().toISOString(), fav: false };
     if (gravar(itens.concat([e]))) {
+      if (salvarDe.daFolha) definirAberto(e.id);
       fecharSalvar();
       aviso('Cálculo salvo: ' + nome, 'ok');
       if (!$('#painel').hidden) { if (detalheId) abrirDetalhe(e.id); else listar(); }
@@ -144,6 +147,7 @@
   });
   window.addEventListener('popstate', () => {
     if (!$('#modalSalvar').hidden) { fecharSalvar(); return; }
+    if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
     if (!painel.hidden) fecharPainel();
   });
   $('#abas').addEventListener('click', e => {
@@ -205,15 +209,15 @@
       '<button class="perigo largo" id="dExcluir">' + ICON_TRASH + 'Excluir</button>' +
       '</div>';
     $('#dFav').addEventListener('click', () => { favoritar(id); abrirDetalhe(id); });
-    $('#dAbrir').addEventListener('click', () => { atualId = null; A.loadTree(x.tree); fecharPainel(); if (history.state && history.state.calcPainel) history.back(); });
-    $('#dShare').addEventListener('click', () => { guardarEdicoes(id, true); compartilhar(itens.find(i => i.id === id)); });
+    $('#dAbrir').addEventListener('click', () => { atualId = null; A.loadTree(x.tree); definirAberto(x.kind === 'saved' ? x.id : null); fecharPainel(); if (history.state && history.state.calcPainel) history.back(); });
+    $('#dShare').addEventListener('click', () => { guardarEdicoes(id, true); compartilhar(paraCompartilhar(itens.find(i => i.id === id))); });
     if (x.kind === 'saved') $('#dGuardar').addEventListener('click', () => { if (guardarEdicoes(id)) { aviso('Alterações salvas', 'ok'); abrirDetalhe(id); } });
     else $('#dSalvarNome').addEventListener('click', () => { guardarEdicoes(id, true); abrirSalvar(itens.find(i => i.id === id)); $('#sObs').value = $('#dObs') ? $('#dObs').value : ''; });
     $('#dObs').addEventListener('blur', () => guardarEdicoes(id, true));
     let confirma = false;
     $('#dExcluir').addEventListener('click', ev => {
       if (!confirma) { confirma = true; ev.currentTarget.lastChild.textContent = 'Toque de novo para excluir'; return; }
-      if (gravar(itens.filter(i => i.id !== id))) { aviso('Cálculo excluído'); detalheId = null; listar(); }
+      if (gravar(itens.filter(i => i.id !== id))) { if (id === abertoId) definirAberto(null); aviso('Cálculo excluído'); detalheId = null; listar(); }
     });
   }
   function guardarEdicoes(id, silencioso) {
@@ -223,33 +227,78 @@
     if (x.kind === 'saved' && !nome) { if (!silencioso) aviso('O nome não pode ficar vazio.', 'err'); return false; }
     if ((x.note || '') === nota && (x.name || '') === (nome || '')) return true;
     const copia = itens.map(i => i.id === id ? Object.assign({}, i, { note: nota }, x.kind === 'saved' ? { name: nome } : {}) : i);
-    return gravar(copia);
+    const okG = gravar(copia);
+    if (okG && id === abertoId) definirAberto(id); // nome no topo da folha acompanha a mudança
+    return okG;
   }
 
   // ---------------- compartilhar ----------------
+  // compartilha só o que foi preenchido: título e texto são opcionais
   async function compartilhar(x) {
     if (!x) return;
-    const titulo = x.kind === 'saved' ? x.name : 'Cálculo';
-    const cnv = A.renderImage(x.tree, { title: titulo, note: x.note, res: x.res, date: dataTxt(x.date) });
+    const titulo = (x.title || '').trim(), nota = (x.note || '').trim();
+    const cnv = A.renderImage(x.tree, { title: titulo, note: nota, res: x.res, date: x.date ? dataTxt(x.date) : dataTxt(new Date().toISOString()) });
     const blob = await new Promise(r => cnv.toBlob(r, 'image/png'));
-    const nomeArq = (titulo || 'calculo').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || 'calculo';
+    const nomeArq = (titulo || 'calculo').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || 'calculo';
     const file = new File([blob], nomeArq + '.png', { type: 'image/png' });
-    const texto = titulo + '\n' + x.expr + ' ' + x.res + (x.note ? '\n\n' + x.note : '') + '\n\n— Calc à Mão';
+    const texto = [titulo, (x.expr + ' ' + (x.res || '')).trim(), nota, '— Calc à Mão'].filter(Boolean).join('\n\n');
+    const dados = { files: [file], text: texto }; if (titulo) dados.title = titulo;
     try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: titulo, text: texto }); return; }
-      if (navigator.share) { await navigator.share({ title: titulo, text: texto }); return; }
-    } catch (e) { if (e && e.name === 'AbortError') return; }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share(dados); return true; }
+      if (navigator.share) { const d2 = { text: texto }; if (titulo) d2.title = titulo; await navigator.share(d2); return true; }
+    } catch (e) { if (e && e.name === 'AbortError') return false; }
     // sem compartilhamento no aparelho: baixa a imagem e copia o texto
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name;
     document.body.appendChild(a); a.click(); a.remove();
     try { await navigator.clipboard.writeText(texto); } catch (_) { /* ok */ }
     aviso('Imagem baixada e texto copiado.', 'ok');
+    return true;
   }
+  const paraCompartilhar = x => ({ tree: x.tree, expr: x.expr, res: x.res, title: x.kind === 'saved' ? x.name : '', note: x.note, date: x.date });
+
+  // ---------------- compartilhar o que está na folha (menu) ----------------
+  let tPrev = null, shareDados = null;
+  function atualizarPrevia() {
+    if (!shareDados) return;
+    try { $('#cpPrev').src = A.renderImage(shareDados.tree, { title: $('#cpNome').value, note: $('#cpObs').value, res: shareDados.res, date: dataTxt(new Date().toISOString()) }).toDataURL('image/png'); } catch (_) { /* ok */ }
+  }
+  function abrirCompartilhar() {
+    const st = A.state();
+    if (st.empty) { aviso('Escreva uma conta na folha primeiro.'); return; }
+    shareDados = { tree: st.tree, expr: st.expr, res: st.ok ? st.res : '' };
+    const ab = itemAberto();
+    $('#cpNome').value = ab ? ab.name : ''; $('#cpObs').value = ab ? (ab.note || '') : '';
+    $('#modalShare').hidden = false;
+    atualizarPrevia();
+  }
+  function fecharCompartilhar() { $('#modalShare').hidden = true; shareDados = null; }
+  ['#cpNome', '#cpObs'].forEach(sel => $(sel).addEventListener('input', () => { clearTimeout(tPrev); tPrev = setTimeout(atualizarPrevia, 250); }));
+  $('#cpCancelar').addEventListener('click', fecharCompartilhar);
+  $('#modalShare').addEventListener('pointerdown', e => { if (e.target.id === 'modalShare') fecharCompartilhar(); });
+  $('#cpOk').addEventListener('click', async () => {
+    if (!shareDados) return;
+    const d = Object.assign({}, shareDados, { title: $('#cpNome').value, note: $('#cpObs').value });
+    fecharCompartilhar();
+    await compartilhar(d);
+  });
+
+  // ---------------- cálculo salvo aberto na folha (nome no topo) ----------------
+  const KEY_ABERTO = 'calcmao.v1.aberto';
+  let abertoId = null;
+  try { abertoId = localStorage.getItem(KEY_ABERTO) || null; } catch (_) { abertoId = null; }
+  function itemAberto() { const x = abertoId && itens.find(i => i.id === abertoId && i.kind === 'saved'); return x || null; }
+  function definirAberto(id) {
+    abertoId = id || null;
+    try { if (abertoId) localStorage.setItem(KEY_ABERTO, abertoId); else localStorage.removeItem(KEY_ABERTO); } catch (_) { /* ok */ }
+    const x = itemAberto();
+    A.setTitle(x ? x.name : null);
+  }
+  definirAberto(abertoId);
 
   // ---------------- ligações com a folha ----------------
   window.CalcHist = {
     onChange() { clearTimeout(tRec); tRec = setTimeout(registrarRecente, 2500); },
-    onClear() { clearTimeout(tRec); registrarRecente(); atualId = null; },
+    onClear() { clearTimeout(tRec); registrarRecente(); atualId = null; definirAberto(null); },
     abrirPainel, abrirSalvar, get itens() { return itens; }, registrarAgora: registrarRecente
   };
 })();

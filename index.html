@@ -155,6 +155,12 @@
   .caixa small { font-weight: 400; }
   .sconta { margin: 0; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+  .ctitulo { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; color: var(--roxo); margin-bottom: 2px; min-width: 0; }
+  .ctitulo[hidden] { display: none; }
+  .ctitulo svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+  .ctitulo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [data-theme="dark"] .ctitulo { color: #d7b8ef; }
+  .cpprev { display: block; width: 100%; max-height: 34vh; object-fit: contain; border-radius: 12px; background: #f4eff8; margin: 8px 0 2px; }
   /* ---------- aviso rápido ---------- */
   .toast { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 50; background: #2a2233; color: #fff; padding: 12px 18px; border-radius: 14px; font-size: 15px; box-shadow: 0 8px 30px rgba(0,0,0,.3); max-width: 90vw; text-align: center; }
   .toast.err { background: var(--rosa); }
@@ -181,6 +187,7 @@
   </button>
 
   <section class="total" id="total" data-state="empty" aria-live="polite">
+    <div class="ctitulo" id="cTitulo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span></span></div>
     <div class="lbl">Total</div>
     <div class="expr" id="expr">Escreva ou digite uma conta na folha</div>
     <div class="res" id="res">0</div>
@@ -196,6 +203,7 @@
 
 
   <div class="menu" id="menu" hidden role="menu">
+    <button data-m="compartilhar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7l-6.7 3.4a3 3 0 1 0 0 3.2L15 17a3 3 0 1 0 3-1z"/></svg><span>Compartilhar</span></button>
     <button data-m="salvar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg><span>Salvar cálculo</span></button>
     <button data-m="recentes" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
     <button data-m="salvos" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Salvos</span></button>
@@ -225,6 +233,15 @@
       <label>Nome<input id="sNome" maxlength="60" autocomplete="off" placeholder="Ex.: Conta da padaria"></label>
       <label>Observação <small>(opcional — aparece ao compartilhar)</small><textarea id="sObs" maxlength="600" rows="3" placeholder="Escreva um texto sobre este cálculo"></textarea></label>
       <div class="botoes"><button id="sCancelar" class="sec">Cancelar</button><button id="sOk" class="prim">Salvar</button></div>
+    </div>
+  </div>
+  <div class="modal" id="modalShare" hidden>
+    <div class="caixa" role="dialog" aria-labelledby="cpTit">
+      <h3 id="cpTit">Compartilhar cálculo</h3>
+      <img class="cpprev" id="cpPrev" alt="Prévia da imagem">
+      <label>Título <small>(opcional)</small><input id="cpNome" maxlength="60" autocomplete="off" placeholder="Ex.: Divisão da conta"></label>
+      <label>Texto <small>(opcional)</small><textarea id="cpObs" maxlength="600" rows="2" placeholder="Uma explicação, se quiser"></textarea></label>
+      <div class="botoes"><button id="cpCancelar" class="sec">Cancelar</button><button id="cpOk" class="prim">Compartilhar</button></div>
     </div>
   </div>
   <div class="toast" id="toast" hidden></div>

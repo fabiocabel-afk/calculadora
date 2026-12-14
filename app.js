@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.7.0';
+  const VERSION = '1.8.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -1119,12 +1119,14 @@
     const c = document.createElement('canvas');
     const g = c.getContext('2d');
     const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-    g.font = '700 54px ' + FONT; const titleLines = wrapText(g, info.title || 'Cálculo', inner - 40).slice(0, 3);
-    g.font = '400 38px ' + FONT; const noteLines = info.note ? wrapText(g, info.note, inner - 80).slice(0, 14) : [];
-    g.font = '700 64px ' + FONT; const resLines = wrapText(g, info.res || '', inner - 80).slice(0, 3);
-    const headH = 150 + titleLines.length * 66;
+    const temTitulo = !!(info.title && info.title.trim());
+    g.font = '700 54px ' + FONT; const titleLines = temTitulo ? wrapText(g, info.title.trim(), inner - 40).slice(0, 3) : [];
+    g.font = '400 38px ' + FONT; const noteLines = info.note && info.note.trim() ? wrapText(g, info.note.trim(), inner - 80).slice(0, 14) : [];
+    g.font = '700 64px ' + FONT; const resLines = wrapText(g, info.res || '', inner - 140).slice(0, 3);
+    const headH = temTitulo ? 150 + titleLines.length * 66 : 130;
     const mathH = m.asc + m.desc + 90;
-    const cardH = mathH + resLines.length * 78 + 40 + (noteLines.length ? noteLines.length * 50 + 70 : 0) + 30;
+    const capH = resLines.length ? 44 + resLines.length * 78 : 0;          // cápsula do resultado
+    const cardH = mathH + (capH ? capH + 30 : 0) + (noteLines.length ? noteLines.length * 50 + 70 : 0) + 40;
     const H0 = headH + cardH + 140;
     c.width = W0; c.height = H0;
     g.fillStyle = '#f4eff8'; g.fillRect(0, 0, W0, H0);
@@ -1134,7 +1136,8 @@
     g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; titleLines.forEach((l, i) => g.fillText(l, pad, 178 + i * 66));
     // cartão branco
     const cy0 = headH + 40;
-    g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect ? g.roundRect(pad, cy0, inner, cardH, 28) : g.rect(pad, cy0, inner, cardH); g.fill();
+    const rr = (x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
+    g.fillStyle = '#ffffff'; rr(pad, cy0, inner, cardH, 28); g.fill();
     g.fillStyle = '#642A90'; g.fillRect(pad, cy0 + 24, 8, cardH - 48);
     // a conta, desenhada igual na folha
     const base = cy0 + 50 + m.asc;
@@ -1143,13 +1146,21 @@
     try {
       ctx = g; S = s;
       const Lx = ed.layout(x0, base, s);
-      const rr = MathCore.computeItems(ed.items());
-      roles = new Map(); if (rr.roles) rr.roles.forEach((v, sym) => { if (sym && sym.node) roles.set(sym.node, v); });
+      const r2 = MathCore.computeItems(ed.items());
+      roles = new Map(); if (r2.roles) r2.roles.forEach((v, sym) => { if (sym && sym.node) roles.set(sym.node, v); });
       Lx.symbols.forEach(sy => drawSymbol(sy, 1e15, '#2a2233'));
     } finally { ctx = old.ctx; S = old.S; roles = old.roles; }
-    let y = cy0 + mathH + 56;
-    g.fillStyle = '#642A90'; g.font = '700 64px ' + FONT;
-    g.textAlign = 'center'; resLines.forEach(l => { g.fillText(l, W0 / 2, y); y += 78; }); g.textAlign = 'left';
+    let y = cy0 + mathH;
+    if (capH) {
+      // resultado numa cápsula roxinha clara, na largura toda
+      const cx0 = pad + 36, cw = inner - 60;
+      g.fillStyle = '#EDE3F6'; rr(cx0, y, cw, capH, capH / 2 > 60 ? 40 : capH / 2); g.fill();
+      g.strokeStyle = '#D9C6EC'; g.lineWidth = 2; rr(cx0, y, cw, capH, capH / 2 > 60 ? 40 : capH / 2); g.stroke();
+      g.fillStyle = '#642A90'; g.font = '700 64px ' + FONT; g.textAlign = 'center';
+      resLines.forEach((l, i) => g.fillText(l, cx0 + cw / 2, y + 22 + 60 + i * 78));
+      g.textAlign = 'left';
+      y += capH + 30;
+    }
     if (noteLines.length) {
       y += 10; g.fillStyle = '#ece6f2'; g.fillRect(pad + 40, y - 20, inner - 80, 2); y += 40;
       g.fillStyle = '#4b4257'; g.font = '400 38px ' + FONT; noteLines.forEach(l => { g.fillText(l, pad + 40, y); y += 50; });
@@ -1226,6 +1237,11 @@
       afterChange(true);
     },
     renderImage: renderCalcImage,
+    // nome do cálculo salvo que está aberto na folha (aparece no topo do total)
+    setTitle(nome) {
+      const el = $('#cTitulo'); if (!el) return;
+      el.hidden = !nome; el.querySelector('span').textContent = nome || '';
+    },
     setTheme, isDark: () => document.documentElement.dataset.theme === 'dark'
   };
 
