@@ -54,11 +54,11 @@
         pool.push(Object.assign(bb, { k: 'frac', comp: true, bar: c, num: parseRegion(above, refH, roles), den: parseRegion(below, refH, roles) }));
       } else {
         const r = c;
-        const startX = r.x + Math.min(0.42 * r.h, 0.5 * r.w);
+        const startX = r.x + Math.min(0.42 * r.h, 0.5 * r.w, 0.9 * refH);
         const body = pool.filter(s => s !== r && cxOf(s) > startX && cxOf(s) < r.x + r.w + 0.1 * refH &&
           cyOf(s) > r.y - 0.1 * r.h && cyOf(s) < r.y + r.h * 1.08);
         const idx = pool.filter(s => s !== r && !body.includes(s) && !s.comp && isDigit(s.cls) &&
-          s.x + s.w < r.x + 0.45 * r.h && s.x > r.x - 0.7 * r.h && s.y + s.h < r.y + 0.62 * r.h && s.h < 0.62 * r.h && s.y > r.y - 0.4 * r.h);
+          s.x + s.w < r.x + 0.45 * r.h && s.x < r.x + 0.18 * r.h && s.x > r.x - 0.7 * r.h && s.y + s.h < r.y + 0.62 * r.h && s.h < 0.62 * r.h && s.y > r.y - 0.4 * r.h);
         const sub = body.concat(idx, [r]);
         pool = pool.filter(s => !sub.includes(s));
         const bb = union(sub);

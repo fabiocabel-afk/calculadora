@@ -20,13 +20,13 @@
   }
   function etapa(n) {
     ov.dataset.etapa = n;
-    ['cam', 'ajuste', 'res'].forEach(e => { $('#cap-' + e).hidden = e !== n; });
+    ['cam', 'sel', 'ajuste', 'res'].forEach(e => { $('#cap-' + e).hidden = e !== n; });
   }
 
   // ---------------- abrir / fechar ----------------
   async function abrir() {
     ov.hidden = false; document.body.classList.add('painel-aberto');
-    foto = null; apagar = []; crop = null; lido = null;
+    foto = null; apagar = []; crop = null; lido = null; blocos = []; escolhido = -1;
     etapa('cam');
     $('#capMsg').textContent = 'Aponte para a conta e toque no botão.';
     await ligarCamera();
@@ -61,9 +61,118 @@
     foto.getContext('2d').drawImage(src, 0, 0, foto.width, foto.height);
     desligarCamera();
     apagar = []; borracha = false; atualizarBorracha();
-    crop = autoRecorte() || { x: foto.width * 0.05, y: foto.height * 0.2, w: foto.width * 0.9, h: foto.height * 0.6 };
-    etapa('ajuste');
-    requestAnimationFrame(() => { medir(); desenhar(); });
+    crop = null; blocos = []; escolhido = -1;
+    etapa('sel');
+    $('#capSelMsg').textContent = 'Lendo a foto…';
+    $('#capSelInfo').hidden = true; $('#capSelUsar').disabled = true;
+    requestAnimationFrame(() => { medirSel(); desenharSel(); setTimeout(analisar, 30); });
+  }
+
+  // ---------------- escolher a conta (como o "selecionar texto" do Google) ----------------
+  // a foto inteira é lida; cada conta encontrada vira uma caixinha que dá para tocar
+  const selTela = $('#capSelTela'), sg = selTela.getContext('2d');
+  let blocos = [], escolhido = -1, sEsc = 1, sX = 0, sY = 0;
+  function analisar() {
+    let r = null;
+    try { r = LeituraFoto.analisarFoto(foto); } catch (e) { r = null; }
+    blocos = (r && r.blocos) || [];
+    if (!blocos.length) {
+      // nada encontrado: vai para o recorte manual
+      crop = { x: foto.width * 0.05, y: foto.height * 0.2, w: foto.width * 0.9, h: foto.height * 0.6 };
+      $('#capRefazer').textContent = 'Outra foto';
+      etapa('ajuste'); medir(); desenhar();
+      aviso('Não achei contas na foto. Enquadre a conta à mão.');
+      return;
+    }
+    blocos.forEach(b => { b.texto = textoConta(b.calc, b.leitura); });
+    escolhido = blocos.length === 1 ? 0 : -1;
+    atualizarSel();
+  }
+  function textoConta(c, r) {
+    let res = '';
+    if (c.status === 'value') res = '= ' + MathCore.fmt(c.value);
+    else if (c.status === 'eq' && c.sol && c.sol.roots.length) res = c.sol.roots.map(v => 'x = ' + MathCore.fmt(v)).join('   ');
+    else if (c.status === 'check') res = c.ok ? 'Verdadeiro' : 'Falso';
+    else res = 'Conta incompleta — dá para completar na folha.';
+    return { lido: c.exprTxt || r.symbols.slice().sort((a, b) => a.x - b.x).map(s => s.cls).join(' '), res, ok: c.status === 'value' || c.status === 'eq' || c.status === 'check' };
+  }
+  function atualizarSel() {
+    const n = blocos.length;
+    $('#capSelMsg').textContent = escolhido < 0
+      ? (n === 1 ? 'Encontrei 1 conta. Toque nela.' : 'Encontrei ' + n + ' contas. Toque na que você quer.')
+      : 'Conta escolhida. Toque em outra para trocar.';
+    const b = blocos[escolhido];
+    $('#capSelInfo').hidden = !b;
+    if (b) { $('#capSelLido').textContent = b.texto.lido; $('#capSelRes').textContent = b.texto.res; }
+    $('#capSelUsar').disabled = !b;
+    medirSel(); desenharSel();
+  }
+  function medirSel() {
+    if (!foto) return;
+    const r = selTela.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    selTela.width = Math.max(1, Math.round(r.width * dpr)); selTela.height = Math.max(1, Math.round(r.height * dpr));
+    sEsc = Math.min(r.width / foto.width, r.height / foto.height);
+    sX = (r.width - foto.width * sEsc) / 2; sY = (r.height - foto.height * sEsc) / 2;
+    sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const caixaTela = b => {
+    const m = 4; // folga para facilitar o toque
+    return { x: sX + b.rect.x * sEsc - m, y: sY + b.rect.y * sEsc - m, w: b.rect.w * sEsc + 2 * m, h: b.rect.h * sEsc + 2 * m };
+  };
+  function desenharSel() {
+    if (!foto) return;
+    const r = selTela.getBoundingClientRect();
+    sg.clearRect(0, 0, r.width, r.height);
+    sg.drawImage(foto, sX, sY, foto.width * sEsc, foto.height * sEsc);
+    if (!blocos.length) return;
+    // escurece tudo e "acende" as contas
+    sg.save(); sg.fillStyle = 'rgba(10,4,20,.5)'; sg.beginPath(); sg.rect(0, 0, r.width, r.height);
+    blocos.forEach(b => { const c = caixaTela(b); rr(sg, c.x, c.y, c.w, c.h, 8, true); });
+    sg.fill('evenodd'); sg.restore();
+    blocos.forEach((b, i) => {
+      const c = caixaTela(b), sel = i === escolhido;
+      sg.save();
+      if (sel) { sg.fillStyle = 'rgba(100,42,144,.22)'; sg.beginPath(); rr(sg, c.x, c.y, c.w, c.h, 8); sg.fill(); }
+      sg.lineWidth = sel ? 3.5 : 2; sg.strokeStyle = sel ? '#EC357D' : (b.texto.ok ? '#99CC33' : '#FF9901');
+      sg.beginPath(); rr(sg, c.x, c.y, c.w, c.h, 8); sg.stroke();
+      // número da conta, no canto
+      const t = String(i + 1), R = 11;
+      sg.fillStyle = sel ? '#EC357D' : '#642A90'; sg.beginPath(); sg.arc(c.x + 2, c.y + 2, R, 0, Math.PI * 2); sg.fill();
+      sg.fillStyle = '#fff'; sg.font = '700 12px system-ui, sans-serif'; sg.textAlign = 'center'; sg.textBaseline = 'middle';
+      sg.fillText(t, c.x + 2, c.y + 2.5);
+      sg.restore();
+    });
+  }
+  function rr(g2, x, y, w, h, r) {
+    g2.moveTo(x + r, y);
+    g2.arcTo(x + w, y, x + w, y + h, r); g2.arcTo(x + w, y + h, x, y + h, r);
+    g2.arcTo(x, y + h, x, y, r); g2.arcTo(x, y, x + w, y, r); g2.closePath();
+  }
+  selTela.addEventListener('click', e => {
+    if (!blocos.length) return;
+    const r = selTela.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    // a caixa tocada (ou a mais perto, se o toque caiu um pouquinho fora)
+    let melhor = -1, md = 1e9;
+    blocos.forEach((b, i) => {
+      const c = caixaTela(b);
+      const dx = Math.max(c.x - x, 0, x - (c.x + c.w)), dy = Math.max(c.y - y, 0, y - (c.y + c.h));
+      const d = Math.hypot(dx, dy);
+      if (d < md) { md = d; melhor = i; }
+    });
+    if (md > 28) return;
+    escolhido = melhor === escolhido ? -1 : melhor;
+    atualizarSel();
+  });
+  function usarEscolhido() {
+    const b = blocos[escolhido]; if (!b) return;
+    lido = b.leitura; usar();
+  }
+  function manual() {
+    const b = blocos[escolhido];
+    if (b) { const m = 0.3 * Math.min(b.rect.h, 200); crop = { x: Math.max(0, b.rect.x - m), y: Math.max(0, b.rect.y - m) }; crop.w = Math.min(foto.width, b.rect.x + b.rect.w + m) - crop.x; crop.h = Math.min(foto.height, b.rect.y + b.rect.h + m) - crop.y; }
+    else crop = autoRecorte() || { x: foto.width * 0.05, y: foto.height * 0.2, w: foto.width * 0.9, h: foto.height * 0.6 };
+    $('#capRefazer').textContent = 'Voltar';
+    etapa('ajuste'); requestAnimationFrame(() => { medir(); desenhar(); });
   }
   function capturar() {
     if (!stream || !video.videoWidth) { aviso('A câmera ainda não está pronta.'); return; }
@@ -83,6 +192,11 @@
 
   // recorte automático: acha onde está a tinta (lendo a foto inteira reduzida)
   function autoRecorte() {
+    if (blocos.length) {
+      const x0 = Math.min(...blocos.map(b => b.rect.x)), y0 = Math.min(...blocos.map(b => b.rect.y));
+      const x1 = Math.max(...blocos.map(b => b.rect.x + b.rect.w)), y1 = Math.max(...blocos.map(b => b.rect.y + b.rect.h));
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
     try {
       const r = LeituraFoto.lerRegiao(foto, { x: 0, y: 0, w: foto.width, h: foto.height }, []);
       if (!r.symbols.length) return null;
@@ -162,7 +276,11 @@
   });
   const fim = () => { arr = null; };
   tela.addEventListener('pointerup', fim); tela.addEventListener('pointercancel', fim);
-  window.addEventListener('resize', () => { if (!ov.hidden && foto && ov.dataset.etapa === 'ajuste') { medir(); desenhar(); } });
+  window.addEventListener('resize', () => {
+    if (ov.hidden || !foto) return;
+    if (ov.dataset.etapa === 'ajuste') { medir(); desenhar(); }
+    if (ov.dataset.etapa === 'sel') { medirSel(); desenharSel(); }
+  });
 
   function atualizarBorracha() {
     $('#capBorracha').classList.toggle('on', borracha);
@@ -174,7 +292,32 @@
   // ---------------- leitura ----------------
   function ler() {
     let r;
-    try { r = LeituraFoto.lerRegiao(foto, crop, apagar); } catch (e) { r = null; }
+    try {
+      // recorte com a borracha aplicada → procura as contas nele (tira letras em bolinha, sujeira…)
+      const c = document.createElement('canvas'); c.width = Math.round(crop.w); c.height = Math.round(crop.h);
+      const g2 = c.getContext('2d'); g2.fillStyle = '#fff'; g2.fillRect(0, 0, c.width, c.height);
+      g2.drawImage(foto, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
+      if (apagar.length) {
+        g2.lineCap = 'round'; g2.lineJoin = 'round';
+        apagar.forEach(st => {
+          // pinta com a cor do papel perto do traço
+          const p0 = st.pts[0], d = g2.getImageData(Math.max(0, Math.min(c.width - 1, Math.round(p0.x - crop.x))), Math.max(0, Math.min(c.height - 1, Math.round(p0.y - crop.y - st.r * 1.5))), 1, 1).data;
+          g2.strokeStyle = 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')';
+          g2.lineWidth = st.r * 2; g2.beginPath();
+          st.pts.forEach((p, i) => { if (i) g2.lineTo(p.x - crop.x, p.y - crop.y); else g2.moveTo(p.x - crop.x, p.y - crop.y); });
+          if (st.pts.length === 1) g2.lineTo(st.pts[0].x - crop.x + 0.1, st.pts[0].y - crop.y);
+          g2.stroke();
+        });
+      }
+      const A = LeituraFoto.analisarFoto(c);
+      // um bloco só: é ele. Vários: o maior (a conta enquadrada costuma ser a principal)
+      if (A.blocos.length) r = A.blocos.slice().sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h)[0].leitura;
+      if (A.blocos.length > 1) {
+        const r2 = LeituraFoto.lerRegiao(foto, crop, apagar);
+        if (r2 && r2.symbols.length > r.symbols.length) r = r2;
+      }
+      if (!r) r = LeituraFoto.lerRegiao(foto, crop, apagar);
+    } catch (e) { try { r = LeituraFoto.lerRegiao(foto, crop, apagar); } catch (_) { r = null; } }
     lido = r;
     etapa('res');
     if (!r || !r.tree.length) {
@@ -205,12 +348,20 @@
   $('#capFechar2').addEventListener('click', fechar);
   $('#capFoto').addEventListener('click', capturar);
   $('#capGaleria').addEventListener('click', () => $('#capArquivo').click());
-  $('#capRefazer').addEventListener('click', () => { etapa('cam'); ligarCamera(); });
+  $('#capRefazer').addEventListener('click', () => {
+    if (blocos.length) { etapa('sel'); atualizarSel(); return; } // volta para a escolha das contas
+    etapa('cam'); ligarCamera();
+  });
+  $('#capSelRefazer').addEventListener('click', () => { etapa('cam'); ligarCamera(); });
+  $('#capSelManual').addEventListener('click', manual);
+  $('#capSelUsar').addEventListener('click', usarEscolhido);
   $('#capLer').addEventListener('click', ler);
   $('#capVoltar').addEventListener('click', () => { etapa('ajuste'); medir(); desenhar(); });
+  const voltarSel = $('#capVoltarSel');
+  if (voltarSel) voltarSel.addEventListener('click', () => { etapa('sel'); atualizarSel(); });
   $('#capUsar').addEventListener('click', usar);
   const mi = $('#menuCapturar');
   if (mi) mi.addEventListener('click', () => { const m = $('#menu'); if (m) m.hidden = true; abrir(); });
 
-  window.CalcCaptura = { abrir, fechar, usarImagem, aTela, get crop() { return crop; }, set crop(c) { crop = c; desenhar(); }, ler, usar };
+  window.CalcCaptura = { abrir, fechar, usarImagem, aTela, get blocos() { return blocos; }, escolher(i) { escolhido = i; atualizarSel(); }, caixaTela, manual, get crop() { return crop; }, set crop(c) { crop = c; desenhar(); }, ler, usar };
 })();
