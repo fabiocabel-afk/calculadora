@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.3.1';
+  const VERSION = '1.4.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -480,12 +480,14 @@
         if (R) {
           // escrito embaixo (ou em cima) do traço, mesmo fora do centro: é o denominador (ou numerador)
           const isOp = /[+\-×÷=%:·/]/.test(R.cls);
-          const tol = isOp ? 0.1 * s : Math.max(0.5 * uh, 0.4 * s);
+          // não precisa estar certinho embaixo: vale até um "número de distância" para os lados
+          const tol = isOp ? 0.1 * s : Math.max(1.0 * uh, 0.8 * s);
           const x0 = b.x - tol, x1 = b.x + b.w + tol;
           const ov = Math.min(R.x + R.w, x1) - Math.max(R.x, x0);
-          if (isOp ? (cx(R) > x0 && cx(R) < x1) : ov > 0.3 * Math.max(R.w, 4)) {
-            if (R.y > n._barY - 0.15 * s && R.y < (db ? db.y + db.h : n._barY) + 1.2 * uh) consider(n.den, areaD);
-            else if (R.y + R.h < n._barY + 0.15 * s && R.y + R.h > (nb ? nb.y : n._barY) - 1.2 * uh) consider(n.num, areaN);
+          if (isOp ? (cx(R) > x0 && cx(R) < x1) : ov > 0) {
+            const by = n._barY;
+            if (cyOf(R) > by + 0.05 * s && R.y > by - 0.3 * R.h && R.y < (db ? db.y + db.h : by) + 1.4 * uh) consider(n.den, areaD);
+            else if (cyOf(R) < by - 0.05 * s && R.y + R.h < by + 0.1 * s && R.y + R.h > (nb ? nb.y : by) - 1.4 * uh) consider(n.num, areaN);
           }
           return;
         }
@@ -604,6 +606,21 @@
       const sp = hlineSpecial(R);
       if (sp) return sp;
     }
+    // índice da raiz (raiz cúbica etc.): número escrito no "bico" da raiz, no alto à esquerda
+    if (/[0-9x]/.test(R.cls)) {
+      for (const n of allNodes()) {
+        if (n.t !== 'sqrt') continue;
+        const rad = L.symbols.find(q => q.node === n && q.cls === '√'); if (!rad) continue;
+        const bodyX = rad.x + 0.6 * (rad.node._box ? rad.node._box.s || S : S);
+        if (cx(R) > rad.x - 0.9 * uh && cx(R) < bodyX && R.x < bodyX && R.y + R.h < rad.y + 0.62 * rad.h && cyOf(R) > rad.y - 1.2 * uh) {
+          if (!n.idx) { n.idx = CalcEditor.newRow(n); }
+          const node = { t: 'ch', c: R.cls, _t: now };
+          editor.insertAt(n.idx, n.idx.items.length, node); setBox(node, R);
+          editor.setCursorIn(n.body, n.body.items.length);
+          return { node, structural: true };
+        }
+      }
+    }
     if (R.cls !== '-' && R.cls !== '√') {
       const mf = minusToFraction(R);
       if (mf) {
@@ -638,13 +655,25 @@
       };
       const fr = findRun(editor.root);
       const node = { t: 'sqrt', idx: null, _t: now }; node.body = CalcEditor.newRow(node);
+      // número pequeno logo antes, no alto à esquerda da raiz = índice (escrito antes da raiz)
+      const takeIdx = (r, i) => {
+        const p = r.items[i - 1];
+        if (!p || p.t !== 'ch' || !/[0-9x]/.test(p.c)) return;
+        const b = boxOf(p);
+        if (b.x + b.w < R.x + 0.45 * R.w && b.x + b.w > R.x - 0.6 * uh && b.y + b.h < R.y + 0.62 * R.h && b.h < 0.75 * R.h) {
+          r.items.splice(i - 1, 1); node.idx = CalcEditor.newRow(node); p.parentRow = node.idx; node.idx.items.push(p);
+          return true;
+        }
+      };
       if (fr) {
         const run = fr.row.items.splice(fr.i0, fr.i1 - fr.i0);
         run.forEach(it => { it.parentRow = node.body; node.body.items.push(it); });
-        editor.insertAt(fr.row, fr.i0, node); setBox(node, R);
+        const at = takeIdx(fr.row, fr.i0) ? fr.i0 - 1 : fr.i0;
+        editor.insertAt(fr.row, at, node); setBox(node, R);
         editor.setCursorAfter(node);
       } else {
-        editor.insertAt(row, idx, node); setBox(node, R);
+        const at = takeIdx(row, idx) ? idx - 1 : idx;
+        editor.insertAt(row, at, node); setBox(node, R);
         editor.setCursorIn(node.body, 0);
       }
       return { node, structural: true };
@@ -757,8 +786,9 @@
     // por último o que ficou embaixo de um traço (denominador)
     const bars = raws.filter(r => r.cls === '-');
     const underBar = r => r.cls !== '-' && r.cls !== '√' && bars.some(b => {
-      const ov = Math.min(r.x + r.w, b.x + b.w) - Math.max(r.x, b.x);
-      return ov >= 0.4 * Math.max(r.w, 2) && r.y > b.y + b.h / 2 - 0.15 * S;
+      const t = 0.8 * rh;
+      const ov = Math.min(r.x + r.w, b.x + b.w + t) - Math.max(r.x, b.x - t);
+      return ov > 0 && cyOf(r) > b.y + b.h / 2 && r.y > b.y + b.h / 2 - 0.3 * r.h;
     });
     const phase = r => r.cls === '-' ? 1 : r.cls === '√' ? 2 : underBar(r) ? 3 : 0;
     raws.sort((a, b) => phase(a) - phase(b) || a.x - b.x);

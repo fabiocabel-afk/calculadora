@@ -75,6 +75,7 @@
     cleanup() {
       const walk = row => {
         row.items = row.items.filter(it => !(it.t === 'sup' && it.body.items.length === 0 && this.cur.row !== it.body));
+        row.items.forEach(it => { if (it.t === 'sqrt' && it.idx && it.idx.items.length === 0 && this.cur.row !== it.idx) it.idx = null; });
         row.items.forEach(it => rowsOf(it).forEach(walk));
       };
       walk(this.root);
@@ -85,6 +86,10 @@
       if (k === 'sqrt') {
         const n = { t: 'sqrt', idx: null }; n.body = newRow(n);
         this.insertNode(n); this.cur = { row: n.body, idx: 0 }; return;
+      }
+      if (k === 'nroot') { // raiz com índice (cúbica etc.): cursor começa no índice
+        const n = { t: 'sqrt' }; n.body = newRow(n); n.idx = newRow(n);
+        this.insertNode(n); this.cur = { row: n.idx, idx: 0 }; return;
       }
       if (k === 'pow' || k === 'sq') {
         const n = { t: 'sup' }; n.body = newRow(n);
@@ -179,7 +184,8 @@
     measureRow(row, s) {
       const parts = []; let w = 0, asc = 0.72 * s, desc = 0; let prevAsc = 0.72 * s;
       // a linha "ativa" (com o cursor) ganha um espaço extra à direita para continuar escrevendo
-      const extra = (this.cur.row === row && row !== this.root && row.items.length) ? 0.55 * s : 0;
+      // (numerador/denominador não ganham: ficam centralizados no traço)
+      const extra = (this.cur.row === row && row !== this.root && row.items.length && !(row.parent && row.parent.t === 'frac')) ? 0.55 * s : 0;
       if (!row.items.length) return { w: 0.62 * s, asc: 0.72 * s, desc: 0, parts, empty: true, s, extra: 0 };
       for (const it of row.items) {
         let m;
