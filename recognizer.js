@@ -331,7 +331,9 @@
     }
     return mx * 180 / PI;
   }
-  function parenType(s, refH) {
+  // minBulge: quanto a curva precisa "barrigar" (fração da altura)
+  function parenType(s, refH, minBulge) {
+    minBulge = minBulge || 0.1;
     const b = bboxOf([s]);
     if (b.h < 0.45 * refH || b.h < 1.3 * b.w) return null;
     if (maxTurn(s) > 55) return null;
@@ -343,8 +345,9 @@
       const cr = (vx * (p.y - top.y) - vy * (p.x - top.x)) / L; // >0: ponto à esquerda do segmento topo→base
       mx = Math.max(mx, cr); mn = Math.min(mn, cr);
     }
-    if (mx > 0.1 * b.h && -mn < 0.04 * b.h) return '(';
-    if (-mn > 0.1 * b.h && mx < 0.04 * b.h) return ')';
+    const other = Math.max(0.025, Math.min(0.04, minBulge * 0.45)) * b.h;
+    if (mx > minBulge * b.h && -mn < other) return '(';
+    if (-mn > minBulge * b.h && mx < other) return ')';
     return null;
   }
   // raiz: desce (tique), ponto mais baixo à esquerda, sobe até o topo e (opcional) segue na horizontal
@@ -399,6 +402,14 @@
     }
     if (n === 1) {
       const s = strokes[0];
+      // parêntese (antes de testar "traço reto", senão um parêntese pouco curvo vira "1").
+      // Fica mais fácil quando há um "(" esperando fechamento ou quando o traço é bem alto.
+      {
+        const bb = bboxOf([s]);
+        const tall = bb.h > 1.3 * refH;
+        const pt = parenType(s, refH, ctx && ctx.expectClose ? 0.035 : tall ? 0.045 : 0.065);
+        if (pt === ')' || (pt === '(' && !(ctx && ctx.expectClose && pathLen(s) < 0))) return { cls: pt, conf: 0.9 };
+      }
       if (isLine(s, refH)) {
         const li = lineInfo(s);
         if (li.ang < 22) return { cls: '-', conf: 0.95 };

@@ -211,6 +211,30 @@
         w += m.padL + m.w + m.padR; asc = Math.max(asc, m.asc); desc = Math.max(desc, m.desc);
         prevAsc = m.asc;
       }
+      // parênteses do tamanho do que eles envolvem (fração, raiz...)
+      const fitParens = () => {
+        const isP = (m, c) => m.it.t === 'ch' && m.it.c === c;
+        const fit = (a, b) => {
+          let A = 0.72 * s, D = 0;
+          for (let k = a + 1; k < b; k++) { A = Math.max(A, parts[k].asc); D = Math.max(D, parts[k].desc); }
+          A = Math.max(0.82 * s, A + 0.06 * s); D = Math.max(0.18 * s, D + 0.06 * s);
+          const w = Math.min(0.5 * s, 0.26 * s + 0.08 * Math.max(0, A + D - s));
+          [a, b].forEach(k => { if (k >= 0 && k < parts.length) { parts[k].asc = A; parts[k].desc = D; parts[k].w = w; } });
+        };
+        const st = [];
+        parts.forEach((m, i) => { if (isP(m, '(')) st.push(i); else if (isP(m, ')')) { const j = st.pop(); fit(j == null ? -1 : j, i); } });
+        st.forEach(j => fit(j, parts.length)); // "(" ainda aberto: cobre o resto da linha
+        // expoente logo depois de um ")" grande sobe junto
+        parts.forEach((m, i) => {
+          if (m.it.t !== 'sup' || i === 0) return;
+          const pa = parts[i - 1].asc;
+          const raise = Math.max(0.46 * s, pa - 0.3 * s);
+          m.raise = raise; m.asc = raise + m.b.asc;
+        });
+        w = 0; asc = 0.72 * s; desc = 0;
+        parts.forEach(m => { w += m.padL + m.w + m.padR; asc = Math.max(asc, m.asc); desc = Math.max(desc, m.desc); });
+      };
+      if (parts.some(m => m.it.t === 'ch' && (m.it.c === '(' || m.it.c === ')'))) fitParens();
       return { w: w + extra, asc, desc, parts, s, extra };
     },
     placeRow(row, box, x, base, out) {

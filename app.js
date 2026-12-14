@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.5.1';
+  const VERSION = '1.6.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -173,11 +173,11 @@
     lines(GRID * 5, css('--grid-strong'));
     ctx.restore();
   }
-  function drawSymbol(s, now) {
+  function drawSymbol(s, now, color) {
     const n = s.node;
     const age = now - ((n && n._t) || 0);
     ctx.save();
-    const ink = css('--ink');
+    const ink = color || css('--ink');
     ctx.fillStyle = ink; ctx.strokeStyle = ink;
     if (age < 260) ctx.globalAlpha = Math.max(0.15, age / 260);
     const lw = Math.max(1.8, Math.min(4.5, S * 0.055 * (s.h > 0 && s.cls !== '-' && s.cls !== '√' ? 1 : 1)));
@@ -210,6 +210,14 @@
     } else if (c === 'x') {
       if (roles.get(n) === 'mul') drawGlyph('×', { x: s.x, y: s.y - 0.08 * S, w: s.w, h: s.h }, FONT_NUM, true);
       else drawGlyph('x', s, FONT_VAR, true);
+    } else if (c === '(' || c === ')') {
+      // parêntese desenhado como curva: estica até a altura que ele envolve
+      const w = Math.max(s.w, 4), h = s.h, k = c === '(' ? 1 : -1;
+      const xo = c === '(' ? s.x + w * 0.85 : s.x + w * 0.15;
+      ctx.lineWidth = lw * 0.95;
+      ctx.beginPath(); ctx.moveTo(xo, s.y + 0.02 * h);
+      ctx.bezierCurveTo(xo - k * w * 0.95, s.y + 0.22 * h, xo - k * w * 0.95, s.y + 0.78 * h, xo, s.y + 0.98 * h);
+      ctx.stroke();
     } else if (c === '+' || c === '×' || c === '÷' || c === '%' || c === ':') drawGlyph(c, s, FONT_NUM, true);
     else drawGlyph(c, s, FONT_NUM, false);
     ctx.restore();
@@ -240,11 +248,11 @@
     ctx.restore();
     let anim = false;
     for (const s of L.symbols) {
-      if (s.node && s.node._float) continue;
+      if (s.node && (s.node._float || (drag && drag.node === s.node))) continue;
       drawSymbol(s, now); if (s.node && now - (s.node._t || 0) < 260) anim = true;
     }
     forEachNode(editor.root, n => {
-      if (!n._float || !n._raw || n.t !== 'ch') return;
+      if (!n._float || !n._raw || n.t !== 'ch' || (drag && drag.node === n)) return;
       const r = n._raw;
       const fs = { cls: n.c, node: n, x: r.x, y: r.y, w: r.w, h: r.h };
       if (n.c === '-') { fs.y = r.y + r.h / 2 - 1; fs.h = 2; }
@@ -254,6 +262,12 @@
       else { const m = Math.max(r.w, r.h); fs.x = r.x + r.w / 2 - m / 2; fs.y = r.y + r.h / 2 - m / 2; fs.w = fs.h = m; }
       drawSymbol(fs, now); if (now - (n._t || 0) < 260) anim = true;
     });
+    if (drag) {
+      const g = { cls: drag.node.c, node: drag.node, x: drag.x - drag.offX, y: drag.y - drag.offY, w: drag.box.w, h: drag.box.h };
+      ctx.save(); ctx.fillStyle = 'rgba(229,57,53,0.12)'; ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(g.x - 6, g.y - 6, g.w + 12, g.h + 12, 8) : ctx.rect(g.x - 6, g.y - 6, g.w + 12, g.h + 12); ctx.fill(); ctx.restore();
+      drawSymbol(g, now + 1e6, '#E53935');
+    }
     if (kbOpen && L.caret && caretOn) {
       ctx.save(); ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(L.caret.x, L.caret.top); ctx.lineTo(L.caret.x, L.caret.bot); ctx.stroke(); ctx.restore();
@@ -268,6 +282,44 @@
   // 1 dedo escreve; 2 dedos: pinça para ampliar/reduzir e arrastar a folha
   const touches = new Map();
   let gesture = null, gestureLock = false;
+  // segurar um número: fica vermelho, vibra e pode ser arrastado para outro lugar
+  let lp = null, drag = null;
+  const LONG_MS = 450;
+  function symbolAt(p) {
+    const pad = 6 / Z; let best = null;
+    forEachNode(editor.root, n => {
+      if (n.t !== 'ch') return;
+      const b = visBox(n); if (!b) return;
+      const bb = { x: b.x - pad, y: Math.min(b.y, b.y + b.h / 2 - 8 / Z) - pad, w: b.w + 2 * pad, h: Math.max(b.h, 16 / Z) + 2 * pad };
+      if (p.x >= bb.x && p.x <= bb.x + bb.w && p.y >= bb.y && p.y <= bb.y + bb.h) { const a = bb.w * bb.h; if (!best || a < best.a) best = { n, a, b }; }
+    });
+    return best;
+  }
+  function cancelLongPress() { if (lp) { clearTimeout(lp.timer); lp = null; } }
+  function startDrag() {
+    if (!lp) return;
+    const { hit, p } = lp; lp = null;
+    const b = hit.b;
+    drag = { node: hit.n, box: { x: b.x, y: b.y, w: Math.max(b.w, 6), h: Math.max(b.h, 6) }, offX: p.x - b.x, offY: p.y - b.y, x: p.x, y: p.y, x0: p.x, y0: p.y };
+    current = null; clearTimeout(timer); clearTimeout(settleTimer);
+    try { if (navigator.vibrate) navigator.vibrate(35); } catch (_) { /* sem vibração */ }
+    draw();
+  }
+  function finishDrag() {
+    const d = drag; drag = null;
+    if (Math.hypot(d.x - d.x0, d.y - d.y0) < 4 / Z) { draw(); if (pending.length) timer = setTimeout(processPending, WAIT_MS); return; }
+    snapshot();
+    const n = d.node;
+    editor.removeNode(n); editor.cleanup(); relayout();
+    const R = { cls: n.c, x: d.x - d.offX, y: d.y - d.offY, w: d.box.w, h: d.box.h, strokes: [] };
+    const res = insertRaw(R);
+    if (res && res.node && n.fixed) res.node.fixed = n.fixed;
+    recent = null;
+    editor.cleanup();
+    afterChange(false);
+    scheduleSettle();
+    if (pending.length) timer = setTimeout(processPending, WAIT_MS);
+  }
   function scr(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   function ptOf(e) { const p = scr(e); return { x: p.x / Z + viewX, y: p.y / Z + viewY }; }
   function startGesture() {
@@ -282,6 +334,7 @@
     touches.set(e.pointerId, scr(e));
     if (touches.size >= 2) {
       // segundo dedo: descarta o traço que tinha começado e vira gesto
+      cancelLongPress(); drag = null;
       current = null; activePointer = null; gestureLock = true;
       if (touches.size === 2) startGesture();
       draw(); return;
@@ -291,6 +344,9 @@
     document.body.classList.add('drawing');
     clearTimeout(timer); clearTimeout(settleTimer);
     current = [ptOf(e)];
+    cancelLongPress();
+    const hit = symbolAt(current[0]);
+    if (hit) lp = { hit, p: current[0], sx: e.clientX, sy: e.clientY, timer: setTimeout(startDrag, LONG_MS) };
     draw();
   });
   cv.addEventListener('pointermove', e => {
@@ -303,6 +359,8 @@
       viewX = gesture.anchor.x - mid.x / Z; viewY = gesture.anchor.y - mid.y / Z;
       clampView(); draw(); return;
     }
+    if (drag && e.pointerId === activePointer) { e.preventDefault(); const p = ptOf(e); drag.x = p.x; drag.y = p.y; draw(); return; }
+    if (lp && Math.hypot(e.clientX - lp.sx, e.clientY - lp.sy) > 10) cancelLongPress();
     if (e.pointerId !== activePointer || !current) return;
     e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -325,6 +383,8 @@
     }
     if (e.pointerId !== activePointer) return;
     activePointer = null;
+    cancelLongPress();
+    if (drag) { finishDrag(); return; }
     if (current) {
       if (current.length === 1) current.push({ x: current[0].x + 0.5 / Z, y: current[0].y + 0.5 / Z });
       pending.push(current); current = null;
@@ -429,8 +489,9 @@
     }
     return groups;
   }
+  function openParens() { let k = 0; forEachNode(editor.root, n => { if (n.t === 'ch') { if (n.c === '(') k++; else if (n.c === ')') k--; } }); return k; }
   function classifyGroup(strokes, rh) {
-    const r = HandRec.classify(strokes, { refH: rh });
+    const r = HandRec.classify(strokes, { refH: rh, expectClose: openParens() > 0 });
     return { cls: r.cls, conf: r.conf == null ? 1 : r.conf };
   }
 
@@ -486,8 +547,8 @@
     }
     forEachNode(editor.root, n => {
       const b = n._box; if (!b) return;
-      // parêntese do tamanho da estrutura (ou maior) fica do lado de fora dela
-      if (isParen && (n.t === 'frac' || n.t === 'sqrt') && R.h >= 0.7 * b.h) return;
+      // parêntese do tamanho da fração (ou maior) fica do lado de fora dela
+      if (isParen && n.t === 'frac' && R.h >= 0.7 * b.h) return;
       if (n.t === 'frac') {
         const nb = n.num._box, db = n.den._box;
         const areaN = (b.w + 0.3 * s) * (n._barY - b.y + 0.6 * s), areaD = (b.w + 0.3 * s) * (b.y + b.h - n._barY + 0.6 * s);
@@ -515,6 +576,8 @@
         if (pt.y > n._barY && pt.y < (db ? db.y + db.h : b.y + b.h) + 0.6 * s) consider(n.den, areaD);
       } else if (n.t === 'sqrt') {
         const rad = L.symbols.find(q => q.node === n && q.cls === '√'); if (!rad) return;
+        // parêntese: fica dentro da raiz se foi escrito debaixo do "telhado" dela; fora se passou da ponta ou é maior que ela
+        if (isParen && (R.h > 1.15 * rad.h || (R.cls === ')' && cx(R) > rad.x + rad.w - 0.2 * s) || (R.cls === '(' && cx(R) < rad.x + 0.45 * s))) return;
         const x0 = rad.x + 0.45 * s, x1 = rad.x + rad.w + 0.2 * s, y0 = rad.y - 0.3 * s, y1 = rad.y + rad.h + 0.3 * s;
         if (pt.x > x0 && pt.x < x1 && pt.y > y0 && pt.y < y1) consider(n.body, (x1 - x0) * (y1 - y0));
       }
@@ -1016,6 +1079,22 @@
   if ('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(sheet);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
+  // ---------------- tela acesa enquanto usa ----------------
+  // Mantém a tela acesa enquanto a pessoa usa; depois de 70 s sem tocar, solta e o celular segue o tempo de bloqueio dele.
+  (function telaAcesa() {
+    if (!('wakeLock' in navigator)) return;
+    let lock = null, last = Date.now();
+    const pedir = async () => {
+      last = Date.now();
+      if (lock || document.hidden) return;
+      try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (_) { lock = null; }
+    };
+    ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, pedir, true));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last < 70000) pedir(); });
+    setInterval(() => { if (lock && Date.now() - last > 70000) { lock.release().catch(() => {}); lock = null; } }, 5000);
+    window.__calcWake = () => ({ ativo: !!lock, parado: Date.now() - last });
+  })();
+
   // ---------------- início ----------------
   load();
   setTheme(false); // sempre começa no modo claro
@@ -1059,6 +1138,7 @@
     get layout() { return L; },
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
+    get dragging() { return drag ? drag.node.c : null; },
     centerView,
     get contentW() { return contentW; },
     get W() { return W; },
