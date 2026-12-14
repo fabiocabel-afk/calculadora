@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.1.1';
+  const VERSION = '1.2.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -243,7 +243,7 @@
     // caixas vazias (onde escrever)
     ctx.save();
     ctx.strokeStyle = css('--accent'); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4; ctx.globalAlpha = 0.55;
-    for (const h of L.holes) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(h.x, h.y, h.w, h.h, 4) : ctx.rect(h.x, h.y, h.w, h.h); ctx.stroke(); }
+    for (const h of L.holes) { if (h.row === editor.root) continue; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(h.x, h.y, h.w, h.h, 4) : ctx.rect(h.x, h.y, h.w, h.h); ctx.stroke(); }
     ctx.restore();
     let anim = false;
     for (const s of L.symbols) {
@@ -883,6 +883,7 @@
     pressKey(k);
   });
   window.addEventListener('resize', resize);
+  if ('ResizeObserver' in window) new ResizeObserver(() => resize()).observe(sheet);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
   // ---------------- início ----------------
@@ -892,7 +893,35 @@
   afterChange(true);
   undoStack = []; updateButtons();
   $('#ver').textContent = 'v' + VERSION;
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { /* sem offline */ });
+  // ---------------- atualização: aviso "há uma nova versão" ----------------
+  (function atualizacoes() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    const banner = $('#updBanner');
+    let waiting = null, recarregando = false;
+    const mostrar = w => { waiting = w; banner.hidden = false; requestAnimationFrame(() => banner.classList.add('on')); };
+    banner.addEventListener('click', () => {
+      if (!waiting) { location.reload(); return; }
+      banner.querySelector('.txt').textContent = 'Instalando a nova versão…';
+      waiting.postMessage({ type: 'INSTALAR_AGORA' });
+      setTimeout(() => { if (!recarregando) location.reload(); }, 4000); // garantia
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (recarregando) return; recarregando = true;
+      if (waiting) location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      const vigiar = w => {
+        if (!w) return;
+        w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) mostrar(w); });
+      };
+      if (reg.waiting && navigator.serviceWorker.controller) mostrar(reg.waiting);
+      vigiar(reg.installing);
+      reg.addEventListener('updatefound', () => vigiar(reg.installing));
+      const checar = () => reg.update().catch(() => { /* sem internet */ });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) checar(); });
+      setInterval(checar, 30 * 60 * 1000);
+    }).catch(() => { /* sem offline */ });
+  })();
 
   // gancho para testes automatizados
   window.__calc = {
