@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.3.0';
+  const VERSION = '2.4.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -18,6 +18,7 @@
   const sheet = $('#sheet');
   const elExpr = $('#expr'), elRes = $('#res'), elSub = $('#sub'), elTotal = $('#total');
   const zoomBtn = $('#zoomBtn');
+  let modoUm = null; // uma mão só: arrastar ou zoom com um dedo
 
   const editor = new CalcEditor.Editor();
   let L = { symbols: [], holes: [], caret: null, w: 0, asc: 0, desc: 0 };
@@ -84,7 +85,7 @@
     const vw = W / Z, vh = H / Z;
     viewX = clamp(viewX, Math.min(0, -0.3 * vw), Math.max(0, contentW - vw));
     viewY = clamp(viewY, Math.min(0, -0.5 * vh), Math.max(0, H - 0.5 * vh));
-    if (zoomBtn) { zoomBtn.hidden = editor.isEmpty(); $('#zoomPct').textContent = Math.abs(Z - 1) < 0.02 ? '' : Math.round(Z * 100) + '%'; }
+    if (zoomBtn) { zoomBtn.hidden = editor.isEmpty(); if (zoomBtn.hidden && modoUm) setModoUm(null); $('#zoomPct').textContent = Math.round(Z * 100) + '%'; }
   }
   function ensureVisible(box) {
     if (!box) return;
@@ -119,7 +120,75 @@
     viewY = b.y + b.h / 2 - (H - 50) / (2 * Z);
     clampView(); draw();
   }
-  if (zoomBtn) zoomBtn.addEventListener('click', centerView);
+  // ---------------- uma mão só ----------------
+  // segurar o botão de centralizar (meio segundo, vibra): arrastar a folha com um dedo
+  // tocar no percentual: zoom com um dedo (arrastar para cima aumenta, para baixo diminui)
+  // depois de usar, o próximo toque na folha (ou no próprio botão) volta ao normal
+  // modoUm: null | { tipo: 'mover'|'zoom', usado, ativo: {id, sx, sy, vx, vy, z0, ancora, moveu} } (declarado lá em cima)
+  function setModoUm(tipo) {
+    modoUm = tipo ? { tipo, usado: false, ativo: null } : null;
+    if (zoomBtn) { zoomBtn.classList.toggle('modo-mover', tipo === 'mover'); zoomBtn.classList.toggle('modo-zoom', tipo === 'zoom'); }
+    $('#centroBtn').setAttribute('aria-pressed', tipo === 'mover' ? 'true' : 'false');
+    $('#zoomPct').setAttribute('aria-pressed', tipo === 'zoom' ? 'true' : 'false');
+  }
+  {
+    const cb = $('#centroBtn'); let seg = null;
+    cb.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      seg = { id: e.pointerId, longo: false, t: setTimeout(() => {
+        seg.longo = true; setModoUm(modoUm && modoUm.tipo === 'mover' ? null : 'mover');
+        try { if (navigator.vibrate) navigator.vibrate(40); } catch (_) { /* sem vibração */ }
+      }, 500) };
+    });
+    const solta = e => {
+      if (!seg || e.pointerId !== seg.id) return;
+      clearTimeout(seg.t); const longo = seg.longo; seg = null;
+      if (longo || e.type === 'pointercancel') return;
+      // toque curto: com o modo ligado, desliga; senão centraliza (como sempre foi)
+      if (modoUm && modoUm.tipo === 'mover') { setModoUm(null); return; }
+      if (modoUm) setModoUm(null);
+      centerView();
+    };
+    cb.addEventListener('pointerup', solta); cb.addEventListener('pointercancel', solta);
+    cb.addEventListener('pointerleave', e => { if (seg && e.pointerId === seg.id && !seg.longo) { clearTimeout(seg.t); seg = null; } });
+    cb.addEventListener('contextmenu', e => e.preventDefault());
+    cb.addEventListener('click', e => { if (e.detail === 0) centerView(); }); // teclado (Enter/Espaço)
+    // percentual: liga/desliga no soltar do dedo (não espera o "click", que o celular pode atrasar)
+    const zp = $('#zoomPct'); let zpId = null;
+    const trocaZoom = () => setModoUm(modoUm && modoUm.tipo === 'zoom' ? null : 'zoom');
+    zp.addEventListener('pointerdown', e => { e.preventDefault(); zpId = e.pointerId; });
+    zp.addEventListener('pointerup', e => { if (e.pointerId !== zpId) return; zpId = null; trocaZoom(); });
+    zp.addEventListener('pointercancel', () => { zpId = null; });
+    zp.addEventListener('click', e => { if (e.detail === 0) trocaZoom(); }); // teclado (Enter/Espaço)
+  }
+  // dedo na folha com o modo ligado. Devolve true se o toque foi tratado aqui.
+  function umDown(e) {
+    if (!modoUm) return false;
+    if (modoUm.usado) { setModoUm(null); modoUm = { tipo: 'consumir', id: e.pointerId }; return true; } // este toque só desliga
+    const sp = scr(e);
+    modoUm.ativo = { id: e.pointerId, sx: sp.x, sy: sp.y, vx: viewX, vy: viewY, z0: Z, ancora: { x: sp.x / Z + viewX, y: sp.y / Z + viewY }, moveu: false };
+    return true;
+  }
+  function umMove(e) {
+    if (!modoUm) return false;
+    if (modoUm.tipo === 'consumir') return e.pointerId === modoUm.id;
+    const a = modoUm.ativo; if (!a || a.id !== e.pointerId) return false;
+    const sp = scr(e), dx = sp.x - a.sx, dy = sp.y - a.sy;
+    if (Math.hypot(dx, dy) > 6) a.moveu = true;
+    if (modoUm.tipo === 'mover') { viewX = a.vx - dx / Z; viewY = a.vy - dy / Z; }
+    else { Z = clamp(a.z0 * Math.exp(-dy / 160), 0.5, 4); viewX = a.ancora.x - a.sx / Z; viewY = a.ancora.y - a.sy / Z; }
+    clampView(); draw();
+    return true;
+  }
+  function umUp(e) {
+    if (!modoUm) return false;
+    if (modoUm.tipo === 'consumir') { if (e.pointerId !== modoUm.id) return false; modoUm = null; return true; }
+    const a = modoUm.ativo; if (!a || a.id !== e.pointerId) return false;
+    modoUm.ativo = null;
+    if (!a.moveu) setModoUm(null); // só tocou: volta ao normal
+    else modoUm.usado = true;        // arrastou: o próximo toque desliga
+    return true;
+  }
   sheet.addEventListener('wheel', e => {
     e.preventDefault();
     const r = cv.getBoundingClientRect();
@@ -352,12 +421,15 @@
     if (touches.size >= 2) {
       // segundo dedo: descarta o traço que tinha começado e vira gesto
       cancelLongPress(); drag = null; kbSel = null;
+      if (modoUm && modoUm.ativo) { modoUm.ativo = null; modoUm.usado = true; }
+      if (modoUm && modoUm.tipo === 'consumir') modoUm = null;
       current = null; activePointer = null; gestureLock = true;
       if (touches.size === 2) startGesture();
       draw(); return;
     }
     if (gestureLock) return;
     activePointer = e.pointerId;
+    if (umDown(e)) return;
     if (kbOpen) { kbDown(e); return; } // com o teclado aberto o dedo não escreve: aponta e seleciona
     document.body.classList.add('drawing');
     clearTimeout(timer); clearTimeout(settleTimer);
@@ -377,6 +449,7 @@
       viewX = gesture.anchor.x - mid.x / Z; viewY = gesture.anchor.y - mid.y / Z;
       clampView(); draw(); return;
     }
+    if (modoUm && e.pointerId === activePointer && umMove(e)) { e.preventDefault(); return; }
     if (kbSel && e.pointerId === activePointer) { e.preventDefault(); kbMove(e); return; }
     if (drag && e.pointerId === activePointer) { e.preventDefault(); const p = ptOf(e); drag.x = p.x; drag.y = p.y; draw(); return; }
     if (lp && Math.hypot(e.clientX - lp.sx, e.clientY - lp.sy) > 10) cancelLongPress();
@@ -402,6 +475,7 @@
     }
     if (e.pointerId !== activePointer) return;
     activePointer = null;
+    if (umUp(e)) { draw(); return; }
     if (kbSel) { kbUp(e); return; }
     cancelLongPress();
     if (drag) { finishDrag(); return; }
@@ -1386,6 +1460,7 @@
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
     get dragging() { return drag ? drag.node.c : null; },
+    get modoUm() { return modoUm ? modoUm.tipo + (modoUm.usado ? ':usado' : '') : null; },
     centerView,
     get contentW() { return contentW; },
     get W() { return W; },
