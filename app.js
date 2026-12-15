@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.2.2';
+  const VERSION = '2.2.3';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -1123,23 +1123,27 @@
     g.font = '700 54px ' + FONT; const titleLines = temTitulo ? wrapText(g, info.title.trim(), inner - 40).slice(0, 3) : [];
     g.font = '400 38px ' + FONT; const noteLines = info.note && info.note.trim() ? wrapText(g, info.note.trim(), inner - 80).slice(0, 14) : [];
     g.font = '700 64px ' + FONT; const resLines = wrapText(g, info.res || '', inner - 140).slice(0, 3);
-    const headH = temTitulo ? 150 + titleLines.length * 66 : 130;
+    // topo roxo só com o título; meio branco de ponta a ponta; rodapé roxo com o nome do app e a data
+    const headH = temTitulo ? 70 + titleLines.length * 66 : 16;
     const mathH = m.asc + m.desc + 90;
     const capH = resLines.length ? 44 + resLines.length * 78 : 0;          // cápsula do resultado
     const cardH = mathH + (capH ? capH + 30 : 0) + (noteLines.length ? noteLines.length * 50 + 70 : 0) + 40;
-    const H0 = headH + cardH + 140;
+    const footH = 120;
+    const H0 = headH + cardH + 40 + footH;
     c.width = W0; c.height = H0;
-    g.fillStyle = '#f4eff8'; g.fillRect(0, 0, W0, H0);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W0, H0);
     g.fillStyle = '#642A90'; g.fillRect(0, 0, W0, headH);
-    g.font = '800 40px ' + FONT; g.fillStyle = '#fff'; g.fillText('Math', pad, 80);
-    const wMath = g.measureText('Math').width; g.fillStyle = '#99CC33'; g.fillText('Touch', pad + wMath, 80);
-    g.fillStyle = '#99CC33'; g.fillRect(pad, 98, 70, 8);
-    g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; titleLines.forEach((l, i) => g.fillText(l, pad, 178 + i * 66));
-    // cartão branco
-    const cy0 = headH + 40;
+    g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; g.textBaseline = 'alphabetic';
+    titleLines.forEach((l, i) => g.fillText(l, pad, 35 + 52 + i * 66));
+    // rodapé
+    const fy = H0 - footH;
+    g.fillStyle = '#642A90'; g.fillRect(0, fy, W0, footH);
+    const ly = fy + footH / 2 + 14;
+    g.font = '800 42px ' + FONT; g.fillStyle = '#fff'; g.fillText('Math', pad, ly);
+    const wMath = g.measureText('Math').width; g.fillStyle = '#99CC33'; g.fillText('Touch', pad + wMath, ly);
+    if (info.date) { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '400 32px ' + FONT; g.textAlign = 'right'; g.fillText(info.date, W0 - pad, ly - 2); g.textAlign = 'left'; }
+    const cy0 = headH + 10;
     const rr = (x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
-    g.fillStyle = '#ffffff'; rr(pad, cy0, inner, cardH, 28); g.fill();
-    g.fillStyle = '#642A90'; g.fillRect(pad, cy0 + 24, 8, cardH - 48);
     // a conta, desenhada igual na folha
     const base = cy0 + 50 + m.asc;
     const x0 = pad + (inner - m.w) / 2;
@@ -1166,8 +1170,6 @@
       y += 10; g.fillStyle = '#ece6f2'; g.fillRect(pad + 40, y - 20, inner - 80, 2); y += 40;
       g.fillStyle = '#4b4257'; g.font = '400 38px ' + FONT; noteLines.forEach(l => { g.fillText(l, pad + 40, y); y += 50; });
     }
-    g.fillStyle = '#7c7287'; g.font = '400 30px ' + FONT;
-    g.fillText(info.date || '', pad, H0 - 50);
     return c;
   }
 
