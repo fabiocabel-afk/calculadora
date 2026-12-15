@@ -12,6 +12,8 @@
   const ICON_OPEN = '<svg viewBox="0 0 24 24"><path d="M3 17.3V21h3.8L17.8 9.9l-3.7-3.7L3 17.3zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7L20.7 7z"/></svg>';
   const ICON_SAVE = '<svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>';
   const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+  const ICON_PIN = '<svg viewBox="0 0 24 24"><path d="M16 3H8v2h1v6l-3 3v2h5.2v5h1.6v-5H18v-2l-3-3V5h1V3z"/></svg>';
+  const ICON_ALCA = '<svg viewBox="0 0 24 24"><path d="M9 6a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9 18a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/></svg>';
   const VAZIO = {
     recentes: ['<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.5 5H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg>', 'Nenhum cálculo ainda.<br>As contas que você fizer aparecem aqui sozinhas.'],
     salvos: ['<svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg>', 'Nenhum cálculo salvo.<br>Use o menu ☰ → “Salvar cálculo” para guardar com um nome.'],
@@ -155,10 +157,37 @@
     aba = b.dataset.aba; detalheId = null; listar();
   });
 
+  // ---------------- fixados (alfinete) ----------------
+  // um número "pin" no próprio cálculo: maior = mais em cima. Como é o mesmo cálculo,
+  // fixar nos Salvos aparece fixado nos Favoritos (e vice-versa), na mesma ordem.
+  const podeFixar = x => x.kind === 'saved' || x.fav;
+  const fixado = x => typeof x.pin === 'number' && podeFixar(x);
   function doAba() {
     const l = aba === 'recentes' ? itens.filter(x => x.kind === 'recent')
       : aba === 'salvos' ? itens.filter(x => x.kind === 'saved') : itens.filter(x => x.fav);
-    return l.slice().sort((a, b) => b.date.localeCompare(a.date));
+    const porData = (a, b) => b.date.localeCompare(a.date);
+    if (aba === 'recentes') return l.slice().sort(porData);
+    return l.filter(fixado).sort((a, b) => b.pin - a.pin).concat(l.filter(x => !fixado(x)).sort(porData));
+  }
+  function fixar(id) {
+    const x = itens.find(i => i.id === id); if (!x || !podeFixar(x)) return;
+    let copia;
+    if (fixado(x)) copia = itens.map(i => { if (i.id !== id) return i; const c = Object.assign({}, i); delete c.pin; return c; });
+    else {
+      const topo = Math.max(0, ...itens.filter(fixado).map(i => i.pin));
+      copia = itens.map(i => i.id === id ? Object.assign({}, i, { pin: topo + 1 }) : i); // entra acima de todos
+    }
+    if (gravar(copia)) aviso(fixado(x) ? 'Desafixado' : 'Fixado no topo');
+  }
+  // nova ordem dos fixados que aparecem nesta aba; os fixados que não aparecem aqui
+  // ficam na mesma casa, e a ordem geral é renumerada (vale para Salvos e Favoritos)
+  function reordenarFixados(idsVisiveisNaOrdem) {
+    const geral = itens.filter(fixado).sort((a, b) => b.pin - a.pin).map(x => x.id);
+    const vis = new Set(idsVisiveisNaOrdem);
+    let k = 0;
+    const nova = geral.map(id => (vis.has(id) ? idsVisiveisNaOrdem[k++] : id));
+    const pinDe = {}; nova.forEach((id, i) => { pinDe[id] = nova.length - i; });
+    return gravar(itens.map(i => (pinDe[i.id] != null ? Object.assign({}, i, { pin: pinDe[i.id] }) : i)));
   }
   function listar() {
     detalhe.hidden = true; lista.hidden = false; $('#abas').hidden = false;
@@ -166,23 +195,96 @@
     document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('on', b.dataset.aba === aba));
     const l = doAba();
     if (!l.length) { lista.innerHTML = '<div class="vazio">' + VAZIO[aba][0] + VAZIO[aba][1] + '</div>'; return; }
-    lista.innerHTML = l.map(x => {
-      const tit = x.kind === 'saved' ? x.name : x.expr;
-      return '<div class="card" data-id="' + esc(x.id) + '"><div class="info">' +
+    const comPino = aba !== 'recentes';
+    const nFix = comPino ? l.filter(fixado).length : 0;
+    const card = x => {
+      const tit = x.kind === 'saved' ? x.name : x.expr, fx = comPino && fixado(x);
+      return '<div class="card' + (fx ? ' fixo' : '') + '" data-id="' + esc(x.id) + '">' +
+        (fx && nFix > 1 ? '<span class="alca" data-alca="' + esc(x.id) + '" aria-label="Arrastar para mudar a posição" title="Arraste para mudar a posição">' + ICON_ALCA + '</span>' : '') +
+        '<div class="info">' +
         '<div class="tit">' + esc(tit) + '</div>' +
         (x.kind === 'saved' ? '<div class="exp">' + esc(x.expr) + '</div>' : '') +
         '<div class="res">' + esc(x.res) + '</div>' +
         '<div class="data">' + (x.kind === 'saved' ? '<span class="tag">salvo</span>' : '') + esc(dataTxt(x.date)) + '</div>' +
-        '</div><button class="estrela' + (x.fav ? ' on' : '') + '" data-fav="' + esc(x.id) + '" aria-label="Favoritar">' + ICON_STAR + '</button></div>';
-    }).join('');
+        '</div>' +
+        (comPino ? '<button class="pino' + (fx ? ' on' : '') + '" data-pin="' + esc(x.id) + '" aria-label="' + (fx ? 'Desafixar' : 'Fixar no topo') + '" title="' + (fx ? 'Desafixar' : 'Fixar no topo') + '">' + ICON_PIN + '</button>' : '') +
+        '<button class="estrela' + (x.fav ? ' on' : '') + '" data-fav="' + esc(x.id) + '" aria-label="Favoritar">' + ICON_STAR + '</button></div>';
+    };
+    let html = '';
+    if (nFix) {
+      html += '<div class="secao">' + ICON_PIN + 'Fixados' + (nFix > 1 ? '<small>arraste ⠿ para mudar a ordem</small>' : '') + '</div>';
+      html += '<div class="fixos">' + l.slice(0, nFix).map(card).join('') + '</div>';
+      if (l.length > nFix) html += '<div class="secao">Outros</div>';
+    }
+    html += l.slice(nFix).map(card).join('');
+    lista.innerHTML = html;
   }
   lista.addEventListener('click', e => {
+    if (arrastou) { arrastou = false; return; }
+    if (e.target.closest('[data-alca]')) return;
+    const pn = e.target.closest('[data-pin]');
+    if (pn) { e.stopPropagation(); fixar(pn.dataset.pin); listar(); return; }
     const f = e.target.closest('[data-fav]');
     if (f) { e.stopPropagation(); favoritar(f.dataset.fav); listar(); return; }
     const c = e.target.closest('.card'); if (c) abrirDetalhe(c.dataset.id);
   });
+  // arrastar um fixado pela alça ⠿: só anda entre os fixados
+  let arrastou = false, arr = null;
+  lista.addEventListener('pointerdown', e => {
+    const h = e.target.closest('[data-alca]'); if (!h) return;
+    e.preventDefault();
+    const box = lista.querySelector('.fixos'); if (!box) return;
+    const cards = [...box.querySelectorAll('.card')], el = h.closest('.card');
+    const ini = cards.indexOf(el);
+    const alt = el.getBoundingClientRect().height + 10; // altura + margem
+    try { h.setPointerCapture(e.pointerId); } catch (_) {}
+    const meios = cards.map(c => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; });
+    const tops = cards.map(c => c.getBoundingClientRect().top), base = el.getBoundingClientRect();
+    arr = { el, cards, ini, alvo: ini, alt, y0: e.clientY, id: e.pointerId, meios, minDy: tops[0] - base.top, maxDy: cards[cards.length - 1].getBoundingClientRect().bottom - base.bottom };
+    el.classList.add('arrastando');
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {}
+  });
+  lista.addEventListener('pointermove', e => {
+    if (!arr || e.pointerId !== arr.id) return;
+    e.preventDefault();
+    const n = arr.cards.length;
+    const dy = Math.max(arr.minDy, Math.min(arr.maxDy, e.clientY - arr.y0));
+    arr.el.style.transform = 'translateY(' + dy + 'px)';
+    // nova casa: quantos outros cartões ficaram com o meio acima do meio do que está sendo arrastado
+    const centro = arr.meios[arr.ini] + dy;
+    const meia = (arr.alt - 10) / 2; // metade da altura do cartão arrastado
+    const desce = arr.meios.filter((m, i) => i > arr.ini && centro + meia > m).length;  // a borda de baixo passou do meio do vizinho
+    const sobe = arr.meios.filter((m, i) => i < arr.ini && centro - meia < m).length;   // a borda de cima passou do meio do vizinho
+    arr.alvo = arr.ini + desce - sobe;
+    arr.alvo = Math.max(0, Math.min(n - 1, arr.alvo));
+    arr.cards.forEach((c, i) => {
+      if (c === arr.el) return;
+      let d = 0;
+      if (arr.alvo > arr.ini && i > arr.ini && i <= arr.alvo) d = -arr.alt;
+      if (arr.alvo < arr.ini && i < arr.ini && i >= arr.alvo) d = arr.alt;
+      c.style.transform = d ? 'translateY(' + d + 'px)' : '';
+    });
+  });
+  const soltar = e => {
+    if (!arr || (e && e.pointerId !== arr.id)) return;
+    const { cards, ini, alvo, el } = arr; arr = null;
+    el.classList.remove('arrastando');
+    if (alvo === ini) { cards.forEach(c => { c.style.transform = ''; }); return; }
+    arrastou = true; setTimeout(() => { arrastou = false; }, 0); // só engole o clique que vem do próprio soltar
+    const ids = cards.map(c => c.dataset.id);
+    const [m] = ids.splice(ini, 1); ids.splice(alvo, 0, m);
+    if (reordenarFixados(ids)) aviso('Ordem dos fixados atualizada');
+    listar();
+  };
+  lista.addEventListener('pointerup', soltar); lista.addEventListener('pointercancel', soltar);
+
   function favoritar(id) {
-    const copia = itens.map(x => x.id === id ? Object.assign({}, x, { fav: !x.fav }) : x);
+    const copia = itens.map(x => {
+      if (x.id !== id) return x;
+      const c = Object.assign({}, x, { fav: !x.fav });
+      if (!c.fav && c.kind !== 'saved') delete c.pin; // recente que sai dos favoritos não tem onde ficar fixado
+      return c;
+    });
     const it = copia.find(x => x.id === id);
     if (it && gravar(copia)) aviso(it.fav ? 'Adicionado aos favoritos' : 'Removido dos favoritos');
   }
@@ -197,7 +299,8 @@
     try { img = A.renderImage(x.tree, { title: x.kind === 'saved' ? x.name : 'Cálculo', note: x.note, res: x.res, date: dataTxt(x.date) }).toDataURL('image/png'); } catch (e) { img = ''; }
     detalhe.innerHTML =
       '<div class="dmeta"><span>' + esc(dataTxt(x.date)) + (x.kind === 'saved' ? ' · salvo' : ' · recente') + '</span>' +
-      '<button class="estrela' + (x.fav ? ' on' : '') + '" id="dFav" aria-label="Favoritar">' + ICON_STAR + '</button></div>' +
+      '<span class="dacoes">' + (podeFixar(x) ? '<button class="pino' + (fixado(x) ? ' on' : '') + '" id="dPin" aria-label="' + (fixado(x) ? 'Desafixar' : 'Fixar no topo') + '">' + ICON_PIN + '</button>' : '') +
+      '<button class="estrela' + (x.fav ? ' on' : '') + '" id="dFav" aria-label="Favoritar">' + ICON_STAR + '</button></span></div>' +
       (img ? '<img class="prev" id="dPrev" alt="Imagem do cálculo" src="' + img + '">' : '') +
       (x.kind === 'saved' ? '<label for="dNome">Nome</label><input id="dNome" maxlength="60" value="' + esc(x.name) + '">' : '') +
       '<label for="dObs">Observação <small>(aparece ao compartilhar)</small></label>' +
@@ -209,6 +312,7 @@
       '<button class="perigo largo" id="dExcluir">' + ICON_TRASH + 'Excluir</button>' +
       '</div>';
     $('#dFav').addEventListener('click', () => { favoritar(id); abrirDetalhe(id); });
+    if ($('#dPin')) $('#dPin').addEventListener('click', () => { fixar(id); abrirDetalhe(id); });
     $('#dAbrir').addEventListener('click', () => { atualId = null; A.loadTree(x.tree); definirAberto(x.kind === 'saved' ? x.id : null); fecharPainel(); if (history.state && history.state.calcPainel) history.back(); });
     $('#dShare').addEventListener('click', () => { guardarEdicoes(id, true); compartilhar(paraCompartilhar(itens.find(i => i.id === id))); });
     if (x.kind === 'saved') $('#dGuardar').addEventListener('click', () => { if (guardarEdicoes(id)) { aviso('Alterações salvas', 'ok'); abrirDetalhe(id); } });

@@ -130,6 +130,20 @@
   [data-theme="dark"] .card .res { color: #d7b8ef; }
   .card .data { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; gap: 8px; align-items: center; }
   .card .tag { font-size: 11px; font-weight: 700; color: #fff; background: var(--roxo); border-radius: 6px; padding: 1px 6px; }
+  .pino { width: 40px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; border-radius: 10px; flex: none; }
+  .pino svg { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.6; transform: rotate(35deg); }
+  .pino.on svg { fill: var(--roxo); stroke: var(--roxo); transform: none; }
+  [data-theme="dark"] .pino.on svg { fill: var(--accent); stroke: var(--accent); }
+  .card.fixo { border-left-color: var(--verde) !important; }
+  .card .alca { flex: none; width: 30px; margin: -12px 0 -12px -8px; display: grid; place-items: center; touch-action: none; cursor: grab; color: var(--muted); }
+  .card .alca svg { width: 20px; height: 20px; fill: currentColor; }
+  .card.arrastando { position: relative; z-index: 5; box-shadow: 0 10px 26px rgba(0,0,0,.25); opacity: .97; transition: none; }
+  .fixos .card { transition: transform .15s; }
+  .fixos .card.arrastando { transition: none; }
+  .secao { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin: 12px 2px 8px; }
+  .secao svg { width: 16px; height: 16px; fill: var(--muted); }
+  .secao small { margin-left: auto; text-transform: none; font-weight: 400; letter-spacing: 0; }
+  .dacoes { display: flex; align-items: center; }
   .estrela { width: 44px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; border-radius: 10px; flex: none; }
   .estrela svg { width: 26px; height: 26px; fill: none; stroke: var(--muted); stroke-width: 1.6; }
   .estrela.on svg { fill: var(--laranja); stroke: var(--laranja); }
