@@ -1,5 +1,5 @@
 /* Calc à Mão — Capturar conta pela câmera (ou foto da galeria)
- * 1) câmera  →  2) ajuste: recorte (cantos/arrastar) e borracha para tirar o que não é da conta
+ * 1) câmera  →  2) ajuste: quadrilátero de 8 pontas (cantos livres, meios retos) e borracha
  * 3) confere o que foi lido  →  coloca na folha (dá para desfazer)
  */
 (function () {
@@ -11,7 +11,7 @@
   const ov = $('#captura');
   const video = $('#capVideo'), tela = $('#capTela'), g = tela.getContext('2d');
   let stream = null, foto = null;           // foto: canvas com a imagem original
-  let crop = null, apagar = [], borracha = false, lido = null;
+  let quad = null, apagar = [], borracha = false, lido = null;
   let esc = 1, offX = 0, offY = 0;          // foto → tela
 
   function aviso(t, tipo) {
@@ -20,13 +20,13 @@
   }
   function etapa(n) {
     ov.dataset.etapa = n;
-    ['cam', 'sel', 'ajuste', 'res'].forEach(e => { $('#cap-' + e).hidden = e !== n; });
+    ['cam', 'ajuste', 'res'].forEach(e => { $('#cap-' + e).hidden = e !== n; });
   }
 
   // ---------------- abrir / fechar ----------------
   async function abrir() {
     ov.hidden = false; document.body.classList.add('painel-aberto');
-    foto = null; apagar = []; crop = null; lido = null; blocos = []; escolhido = -1;
+    foto = null; apagar = []; quad = null; lido = null;
     etapa('cam');
     $('#capMsg').textContent = 'Aponte para a conta e toque no botão.';
     await ligarCamera();
@@ -61,119 +61,14 @@
     foto.getContext('2d').drawImage(src, 0, 0, foto.width, foto.height);
     desligarCamera();
     apagar = []; borracha = false; atualizarBorracha();
-    crop = null; blocos = []; escolhido = -1;
-    etapa('sel');
-    $('#capSelMsg').textContent = 'Lendo a foto…';
-    $('#capSelInfo').hidden = true; $('#capSelUsar').disabled = true;
-    requestAnimationFrame(() => { medirSel(); desenharSel(); setTimeout(analisar, 30); });
+    // começa com uma faixa no meio da foto; a pessoa ajusta pelas 8 pontas
+    const W = foto.width, H = foto.height, bw = W * 0.8, bh = Math.min(H * 0.14, bw * 0.45);
+    const x0 = (W - bw) / 2, y0 = (H - bh) / 2;
+    quad = [{ x: x0, y: y0 }, { x: x0 + bw, y: y0 }, { x: x0 + bw, y: y0 + bh }, { x: x0, y: y0 + bh }];
+    etapa('ajuste');
+    requestAnimationFrame(() => { medir(); desenhar(); });
   }
 
-  // ---------------- escolher a conta (como o "selecionar texto" do Google) ----------------
-  // a foto inteira é lida; cada conta encontrada vira uma caixinha que dá para tocar
-  const selTela = $('#capSelTela'), sg = selTela.getContext('2d');
-  let blocos = [], escolhido = -1, sEsc = 1, sX = 0, sY = 0;
-  function analisar() {
-    let r = null;
-    try { r = LeituraFoto.analisarFoto(foto); } catch (e) { r = null; }
-    blocos = (r && r.blocos) || [];
-    if (!blocos.length) {
-      // nada encontrado: vai para o recorte manual
-      crop = { x: foto.width * 0.05, y: foto.height * 0.2, w: foto.width * 0.9, h: foto.height * 0.6 };
-      $('#capRefazer').textContent = 'Outra foto';
-      etapa('ajuste'); medir(); desenhar();
-      aviso('Não achei contas na foto. Enquadre a conta à mão.');
-      return;
-    }
-    blocos.forEach(b => { b.texto = textoConta(b.calc, b.leitura); });
-    escolhido = blocos.length === 1 ? 0 : -1;
-    atualizarSel();
-  }
-  function textoConta(c, r) {
-    let res = '';
-    if (c.status === 'value') res = '= ' + MathCore.fmt(c.value);
-    else if (c.status === 'eq' && c.sol && c.sol.roots.length) res = c.sol.roots.map(v => 'x = ' + MathCore.fmt(v)).join('   ');
-    else if (c.status === 'check') res = c.ok ? 'Verdadeiro' : 'Falso';
-    else res = 'Conta incompleta — dá para completar na folha.';
-    return { lido: c.exprTxt || r.symbols.slice().sort((a, b) => a.x - b.x).map(s => s.cls).join(' '), res, ok: c.status === 'value' || c.status === 'eq' || c.status === 'check' };
-  }
-  function atualizarSel() {
-    const n = blocos.length;
-    $('#capSelMsg').textContent = escolhido < 0
-      ? (n === 1 ? 'Encontrei 1 conta. Toque nela.' : 'Encontrei ' + n + ' contas. Toque na que você quer.')
-      : 'Conta escolhida. Toque em outra para trocar.';
-    const b = blocos[escolhido];
-    $('#capSelInfo').hidden = !b;
-    if (b) { $('#capSelLido').textContent = b.texto.lido; $('#capSelRes').textContent = b.texto.res; }
-    $('#capSelUsar').disabled = !b;
-    medirSel(); desenharSel();
-  }
-  function medirSel() {
-    if (!foto) return;
-    const r = selTela.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-    selTela.width = Math.max(1, Math.round(r.width * dpr)); selTela.height = Math.max(1, Math.round(r.height * dpr));
-    sEsc = Math.min(r.width / foto.width, r.height / foto.height);
-    sX = (r.width - foto.width * sEsc) / 2; sY = (r.height - foto.height * sEsc) / 2;
-    sg.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  const caixaTela = b => {
-    const m = 4; // folga para facilitar o toque
-    return { x: sX + b.rect.x * sEsc - m, y: sY + b.rect.y * sEsc - m, w: b.rect.w * sEsc + 2 * m, h: b.rect.h * sEsc + 2 * m };
-  };
-  function desenharSel() {
-    if (!foto) return;
-    const r = selTela.getBoundingClientRect();
-    sg.clearRect(0, 0, r.width, r.height);
-    sg.drawImage(foto, sX, sY, foto.width * sEsc, foto.height * sEsc);
-    if (!blocos.length) return;
-    // escurece tudo e "acende" as contas
-    sg.save(); sg.fillStyle = 'rgba(10,4,20,.5)'; sg.beginPath(); sg.rect(0, 0, r.width, r.height);
-    blocos.forEach(b => { const c = caixaTela(b); rr(sg, c.x, c.y, c.w, c.h, 8, true); });
-    sg.fill('evenodd'); sg.restore();
-    blocos.forEach((b, i) => {
-      const c = caixaTela(b), sel = i === escolhido;
-      sg.save();
-      if (sel) { sg.fillStyle = 'rgba(100,42,144,.22)'; sg.beginPath(); rr(sg, c.x, c.y, c.w, c.h, 8); sg.fill(); }
-      sg.lineWidth = sel ? 3.5 : 2; sg.strokeStyle = sel ? '#EC357D' : (b.texto.ok ? '#99CC33' : '#FF9901');
-      sg.beginPath(); rr(sg, c.x, c.y, c.w, c.h, 8); sg.stroke();
-      // número da conta, no canto
-      const t = String(i + 1), R = 11;
-      sg.fillStyle = sel ? '#EC357D' : '#642A90'; sg.beginPath(); sg.arc(c.x + 2, c.y + 2, R, 0, Math.PI * 2); sg.fill();
-      sg.fillStyle = '#fff'; sg.font = '700 12px system-ui, sans-serif'; sg.textAlign = 'center'; sg.textBaseline = 'middle';
-      sg.fillText(t, c.x + 2, c.y + 2.5);
-      sg.restore();
-    });
-  }
-  function rr(g2, x, y, w, h, r) {
-    g2.moveTo(x + r, y);
-    g2.arcTo(x + w, y, x + w, y + h, r); g2.arcTo(x + w, y + h, x, y + h, r);
-    g2.arcTo(x, y + h, x, y, r); g2.arcTo(x, y, x + w, y, r); g2.closePath();
-  }
-  selTela.addEventListener('click', e => {
-    if (!blocos.length) return;
-    const r = selTela.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    // a caixa tocada (ou a mais perto, se o toque caiu um pouquinho fora)
-    let melhor = -1, md = 1e9;
-    blocos.forEach((b, i) => {
-      const c = caixaTela(b);
-      const dx = Math.max(c.x - x, 0, x - (c.x + c.w)), dy = Math.max(c.y - y, 0, y - (c.y + c.h));
-      const d = Math.hypot(dx, dy);
-      if (d < md) { md = d; melhor = i; }
-    });
-    if (md > 28) return;
-    escolhido = melhor === escolhido ? -1 : melhor;
-    atualizarSel();
-  });
-  function usarEscolhido() {
-    const b = blocos[escolhido]; if (!b) return;
-    lido = b.leitura; usar();
-  }
-  function manual() {
-    const b = blocos[escolhido];
-    if (b) { const m = 0.3 * Math.min(b.rect.h, 200); crop = { x: Math.max(0, b.rect.x - m), y: Math.max(0, b.rect.y - m) }; crop.w = Math.min(foto.width, b.rect.x + b.rect.w + m) - crop.x; crop.h = Math.min(foto.height, b.rect.y + b.rect.h + m) - crop.y; }
-    else crop = autoRecorte() || { x: foto.width * 0.05, y: foto.height * 0.2, w: foto.width * 0.9, h: foto.height * 0.6 };
-    $('#capRefazer').textContent = 'Voltar';
-    etapa('ajuste'); requestAnimationFrame(() => { medir(); desenhar(); });
-  }
   function capturar() {
     if (!stream || !video.videoWidth) { aviso('A câmera ainda não está pronta.'); return; }
     usarImagem(video, video.videoWidth, video.videoHeight);
@@ -190,134 +85,186 @@
     } catch (_) { aviso('Não consegui abrir essa imagem.', 'err'); }
   });
 
-  // recorte automático: acha onde está a tinta (lendo a foto inteira reduzida)
-  function autoRecorte() {
-    if (blocos.length) {
-      const x0 = Math.min(...blocos.map(b => b.rect.x)), y0 = Math.min(...blocos.map(b => b.rect.y));
-      const x1 = Math.max(...blocos.map(b => b.rect.x + b.rect.w)), y1 = Math.max(...blocos.map(b => b.rect.y + b.rect.h));
-      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    }
-    try {
-      const r = LeituraFoto.lerRegiao(foto, { x: 0, y: 0, w: foto.width, h: foto.height }, []);
-      if (!r.symbols.length) return null;
-      const k = Math.min(1, 1400 / foto.width, 700 / foto.height);
-      const xs = r.symbols.map(s => s.x / k), ys = r.symbols.map(s => s.y / k);
-      const x1 = Math.max(...r.symbols.map(s => (s.x + s.w) / k)), y1 = Math.max(...r.symbols.map(s => (s.y + s.h) / k));
-      const x0 = Math.min(...xs), y0 = Math.min(...ys);
-      const m = 0.25 * (r.lineH || 40) / k;
-      const c = { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m) };
-      c.w = Math.min(foto.width, x1 + m) - c.x; c.h = Math.min(foto.height, y1 + m) - c.y;
-      if (c.w < 20 || c.h < 20) return null;
-      return c;
-    } catch (_) { return null; }
-  }
-
-  // ---------------- tela de ajuste ----------------
-  function medir() {
+  // ---------------- tela de ajuste: quadrilátero com 8 pontas ----------------
+  // cantos: cada um anda livre (acompanha papel torto/inclinado)
+  // meios: empurram aquele lado reto, sem entortar (alarga/estreita)
+  // dentro: arrasta tudo
+  // zoom com dois dedos (pinça) e arrastar a foto com dois dedos
+  let zoom = 1, panX = 0, panY = 0, escBase = 1, baseX = 0, baseY = 0;
+  function medir(semZerar) {
     const r = tela.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
     tela.width = Math.round(r.width * dpr); tela.height = Math.round(r.height * dpr);
-    esc = Math.min(r.width / foto.width, r.height / foto.height);
-    offX = (r.width - foto.width * esc) / 2; offY = (r.height - foto.height * esc) / 2;
+    escBase = Math.min(r.width / foto.width, r.height / foto.height);
+    baseX = (r.width - foto.width * escBase) / 2; baseY = (r.height - foto.height * escBase) / 2;
+    if (!semZerar) { zoom = 1; panX = 0; panY = 0; }
+    aplicarVista();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function aplicarVista() {
+    esc = escBase * zoom;
+    // a foto não pode sumir da tela: o centro da tela sempre cai dentro dela
+    const r = tela.getBoundingClientRect(), fw = foto.width * esc, fh = foto.height * esc;
+    const lim = (v, base, tam, tela0) => Math.max(tela0 / 2 - tam - base, Math.min(tela0 / 2 - base, v));
+    if (zoom > 1) { panX = lim(panX, baseX * zoom, fw, r.width); panY = lim(panY, baseY * zoom, fh, r.height); }
+    offX = baseX * zoom + panX; offY = baseY * zoom + panY;
   }
   const aTela = p => ({ x: offX + p.x * esc, y: offY + p.y * esc });
   const aFoto = (sx, sy) => ({ x: (sx - offX) / esc, y: (sy - offY) / esc });
+  const meio = i => { const a = quad[i], b = quad[(i + 1) % 4]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  function pontas() { // 0-3 cantos, 4-7 meios dos lados (cima, direita, baixo, esquerda)
+    return quad.map((p, i) => ({ i, tipo: 'canto', p })).concat([0, 1, 2, 3].map(i => ({ i, tipo: 'lado', p: meio(i) })));
+  }
   function desenhar() {
-    if (!foto) return;
+    if (!foto || !quad) return;
     const r = tela.getBoundingClientRect();
     g.clearRect(0, 0, r.width, r.height);
     g.drawImage(foto, offX, offY, foto.width * esc, foto.height * esc);
-    // borracha (branco por cima)
-    g.save(); g.strokeStyle = '#ffffff'; g.lineCap = 'round'; g.lineJoin = 'round';
+    const Q = quad.map(aTela);
+    // escurece fora do recorte
+    g.save(); g.fillStyle = 'rgba(10,4,20,.58)'; g.beginPath(); g.rect(0, 0, r.width, r.height);
+    g.moveTo(Q[0].x, Q[0].y); for (let i = 1; i < 4; i++) g.lineTo(Q[i].x, Q[i].y); g.closePath();
+    g.fill('evenodd'); g.restore();
+    // borracha: marca rosa transparente por cima do que vai ser ignorado
+    g.save(); g.strokeStyle = 'rgba(236,53,125,.55)'; g.lineCap = 'round'; g.lineJoin = 'round';
     apagar.forEach(st => { g.lineWidth = st.r * 2 * esc; g.beginPath(); st.pts.forEach((p, i) => { const q = aTela(p); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); if (st.pts.length === 1) { const q = aTela(st.pts[0]); g.lineTo(q.x + 0.1, q.y); } g.stroke(); });
     g.restore();
-    // escurece fora do recorte
-    const a = aTela(crop), b = aTela({ x: crop.x + crop.w, y: crop.y + crop.h });
-    g.save(); g.fillStyle = 'rgba(10,4,20,.55)';
-    g.fillRect(0, 0, r.width, a.y); g.fillRect(0, b.y, r.width, r.height - b.y);
-    g.fillRect(0, a.y, a.x, b.y - a.y); g.fillRect(b.x, a.y, r.width - b.x, b.y - a.y);
-    g.strokeStyle = '#99CC33'; g.lineWidth = 2.5; g.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
-    g.fillStyle = '#99CC33';
-    [[a.x, a.y], [b.x, a.y], [a.x, b.y], [b.x, b.y]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill(); });
+    // contorno + pontas
+    g.save(); g.strokeStyle = '#99CC33'; g.lineWidth = 2.5; g.beginPath();
+    g.moveTo(Q[0].x, Q[0].y); for (let i = 1; i < 4; i++) g.lineTo(Q[i].x, Q[i].y); g.closePath(); g.stroke();
+    if (!borracha) pontas().forEach(h => {
+      const q = aTela(h.p), ativo = arr && arr.ponta && arr.ponta.tipo === h.tipo && arr.ponta.i === h.i;
+      g.beginPath();
+      if (h.tipo === 'canto') { g.fillStyle = '#99CC33'; g.arc(q.x, q.y, ativo ? 14 : 11, 0, Math.PI * 2); g.fill(); }
+      else {
+        const A0 = aTela(quad[h.i]), B0 = aTela(quad[(h.i + 1) % 4]);
+        if (Math.hypot(B0.x - A0.x, B0.y - A0.y) < 56) return; // lado curto na tela: só os cantos (dá zoom com dois dedos)
+        // ponta do meio: pílula branca com contorno verde, deitada ao longo do lado
+        const a = aTela(quad[h.i]), b = aTela(quad[(h.i + 1) % 4]), ang = Math.atan2(b.y - a.y, b.x - a.x);
+        g.save(); g.translate(q.x, q.y); g.rotate(ang);
+        const w = ativo ? 30 : 24, hh = ativo ? 12 : 10;
+        g.fillStyle = '#fff'; g.strokeStyle = '#99CC33'; g.lineWidth = 3; g.beginPath();
+        if (g.roundRect) g.roundRect(-w / 2, -hh / 2, w, hh, hh / 2); else g.rect(-w / 2, -hh / 2, w, hh);
+        g.fill(); g.stroke(); g.restore();
+      }
+    });
     g.restore();
   }
-  // arrastar cantos / o recorte inteiro; ou passar a borracha
+  // o quadrilátero tem que continuar "de pé": convexo, sem se cruzar, e não minúsculo
+  function valido(q) {
+    let sinal = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
+      const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      if (Math.abs(cr) < 1e-6) return false;
+      const sg = Math.sign(cr); if (!sinal) sinal = sg; else if (sg !== sinal) return false;
+    }
+    for (let i = 0; i < 4; i++) if (Math.hypot(q[i].x - q[(i + 1) % 4].x, q[i].y - q[(i + 1) % 4].y) < 24) return false;
+    return true;
+  }
+  const dentroQuad = (q, p) => { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; const cr = Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)); if (!s) s = cr; else if (cr && cr !== s) return false; } return true; };
+  const prender = p => ({ x: Math.max(0, Math.min(foto.width, p.x)), y: Math.max(0, Math.min(foto.height, p.y)) });
   let arr = null;
+  const dedos = new Map(); let pinca = null;
+  const inicioPinca = () => {
+    const [a, b] = [...dedos.values()];
+    pinca = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z0: zoom, px0: panX, py0: panY };
+  };
   tela.addEventListener('pointerdown', e => {
-    if (!foto) return;
-    e.preventDefault(); tela.setPointerCapture(e.pointerId);
+    if (!foto || !quad) return;
+    e.preventDefault(); try { tela.setPointerCapture(e.pointerId); } catch (_) {}
     const r = tela.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+    dedos.set(e.pointerId, { x: sx, y: sy });
+    if (dedos.size === 2) {
+      // segundo dedo: desfaz o que o primeiro começou e vira zoom
+      if (arr && arr.q0) quad = arr.q0;
+      if (arr && arr.tipo === 'borracha') apagar.pop();
+      arr = null; inicioPinca(); desenhar(); return;
+    }
+    if (dedos.size > 2) return;
     const p = aFoto(sx, sy);
     if (borracha) { apagar.push({ r: 16 / esc, pts: [p] }); arr = { tipo: 'borracha' }; desenhar(); return; }
-    const a = aTela(crop), b = aTela({ x: crop.x + crop.w, y: crop.y + crop.h });
-    const cantos = [['tl', a.x, a.y], ['tr', b.x, a.y], ['bl', a.x, b.y], ['br', b.x, b.y]];
-    const c = cantos.find(([, x, y]) => Math.hypot(sx - x, sy - y) < 32);
-    if (c) arr = { tipo: c[0] };
-    else if (sx > a.x && sx < b.x && sy > a.y && sy < b.y) arr = { tipo: 'mover', p0: p, c0: Object.assign({}, crop) };
+    // ponta mais perto (cantos ganham empate)
+    // ponta mais perto (cantos ganham empate); dentro de um quadro pequeno, só bem em cima da ponta
+    const dentro = dentroQuad(quad, p);
+    let melhor = null, md = dentro ? 20 : 34;
+    pontas().forEach(h => {
+      if (h.tipo === 'lado') { const A0 = aTela(quad[h.i]), B0 = aTela(quad[(h.i + 1) % 4]); if (Math.hypot(B0.x - A0.x, B0.y - A0.y) < 56) return; }
+      const q = aTela(h.p), d = Math.hypot(sx - q.x, sy - q.y) - (h.tipo === 'canto' ? 3 : 0); if (d < md) { md = d; melhor = h; }
+    });
+    if (melhor) arr = { tipo: 'ponta', ponta: melhor, p0: p, q0: quad.map(o => Object.assign({}, o)) };
+    else if (dentro) arr = { tipo: 'mover', p0: p, q0: quad.map(o => Object.assign({}, o)) };
+    else if (zoom > 1) arr = { tipo: 'pan', s0: { x: sx, y: sy }, px0: panX, py0: panY }; // com zoom, um dedo fora do quadro passeia pela foto
     else arr = null;
-  });
-  tela.addEventListener('pointermove', e => {
-    if (!arr) return;
-    const r = tela.getBoundingClientRect();
-    const p = aFoto(e.clientX - r.left, e.clientY - r.top);
-    const W = foto.width, H = foto.height, min = 30;
-    if (arr.tipo === 'borracha') { apagar[apagar.length - 1].pts.push(p); desenhar(); return; }
-    if (arr.tipo === 'mover') {
-      crop.x = Math.max(0, Math.min(W - crop.w, arr.c0.x + p.x - arr.p0.x));
-      crop.y = Math.max(0, Math.min(H - crop.h, arr.c0.y + p.y - arr.p0.y));
-    } else {
-      let x0 = crop.x, y0 = crop.y, x1 = crop.x + crop.w, y1 = crop.y + crop.h;
-      const px = Math.max(0, Math.min(W, p.x)), py = Math.max(0, Math.min(H, p.y));
-      if (arr.tipo[1] === 'l') x0 = Math.min(px, x1 - min); else x1 = Math.max(px, x0 + min);
-      if (arr.tipo[0] === 't') y0 = Math.min(py, y1 - min); else y1 = Math.max(py, y0 + min);
-      crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    }
     desenhar();
   });
-  const fim = () => { arr = null; };
+  tela.addEventListener('pointermove', e => {
+    const r = tela.getBoundingClientRect();
+    if (dedos.has(e.pointerId)) dedos.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+    if (pinca && dedos.size >= 2) {
+      const [a, b] = [...dedos.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const z = Math.max(1, Math.min(8, pinca.z0 * d / pinca.d0));
+      // o ponto da foto que estava entre os dedos continua entre os dedos
+      const fx = (pinca.m0.x - (baseX * pinca.z0 + pinca.px0)) / (escBase * pinca.z0), fy = (pinca.m0.y - (baseY * pinca.z0 + pinca.py0)) / (escBase * pinca.z0);
+      zoom = z; panX = m.x - baseX * z - fx * escBase * z; panY = m.y - baseY * z - fy * escBase * z;
+      if (zoom === 1) { panX = 0; panY = 0; }
+      aplicarVista(); desenhar(); return;
+    }
+    if (!arr) return;
+    const p = aFoto(e.clientX - r.left, e.clientY - r.top);
+    if (arr.tipo === 'borracha') { apagar[apagar.length - 1].pts.push(p); desenhar(); return; }
+    if (arr.tipo === 'pan') { panX = arr.px0 + (e.clientX - r.left - arr.s0.x); panY = arr.py0 + (e.clientY - r.top - arr.s0.y); aplicarVista(); desenhar(); return; }
+    let dx = p.x - arr.p0.x, dy = p.y - arr.p0.y, novo = arr.q0.map(o => Object.assign({}, o));
+    if (arr.tipo === 'mover') {
+      // não deixa sair da foto
+      const xs = novo.map(o => o.x), ys = novo.map(o => o.y);
+      dx = Math.max(-Math.min(...xs), Math.min(foto.width - Math.max(...xs), dx));
+      dy = Math.max(-Math.min(...ys), Math.min(foto.height - Math.max(...ys), dy));
+      novo.forEach(o => { o.x += dx; o.y += dy; });
+    } else if (arr.ponta.tipo === 'canto') {
+      novo[arr.ponta.i] = prender({ x: arr.q0[arr.ponta.i].x + dx, y: arr.q0[arr.ponta.i].y + dy });
+    } else {
+      // lado: anda só na direção perpendicular a ele (sobe/desce reto, ou vai para os lados reto)
+      const i = arr.ponta.i, a = arr.q0[i], b = arr.q0[(i + 1) % 4];
+      const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / L, ny = (b.x - a.x) / L;
+      const t = dx * nx + dy * ny;
+      [i, (i + 1) % 4].forEach(k => { novo[k] = prender({ x: arr.q0[k].x + t * nx, y: arr.q0[k].y + t * ny }); });
+    }
+    if (valido(novo)) quad = novo;
+    desenhar();
+  });
+  const fim = e => {
+    dedos.delete(e.pointerId);
+    if (dedos.size < 2) pinca = null;
+    if (arr) { arr = null; desenhar(); }
+  };
   tela.addEventListener('pointerup', fim); tela.addEventListener('pointercancel', fim);
   window.addEventListener('resize', () => {
     if (ov.hidden || !foto) return;
-    if (ov.dataset.etapa === 'ajuste') { medir(); desenhar(); }
-    if (ov.dataset.etapa === 'sel') { medirSel(); desenharSel(); }
+    if (ov.dataset.etapa === 'ajuste') { medir(true); desenhar(); }
   });
 
   function atualizarBorracha() {
     $('#capBorracha').classList.toggle('on', borracha);
-    $('#capDica').textContent = borracha ? 'Passe o dedo sobre o que NÃO faz parte da conta.' : 'Arraste os cantos verdes para enquadrar só a conta.';
+    $('#capDica').textContent = borracha ? 'Passe o dedo sobre o que NÃO faz parte da conta.'
+      : 'Enquadre só a conta: puxe os cantos (pode entortar) ou os meios dos lados (anda reto). Dois dedos dão zoom.';
+    if (foto && quad) desenhar();
   }
   $('#capBorracha').addEventListener('click', () => { borracha = !borracha; atualizarBorracha(); });
   $('#capDesfazer').addEventListener('click', () => { apagar.pop(); desenhar(); });
 
   // ---------------- leitura ----------------
   function ler() {
-    let r;
+    let r = null;
+    try { r = LeituraFoto.lerQuad(foto, quad, apagar); } catch (e) { r = null; }
+    // mostra o pedaço já endireitado, do jeito que foi lido
     try {
-      // recorte com a borracha aplicada → procura as contas nele (tira letras em bolinha, sujeira…)
-      const c = document.createElement('canvas'); c.width = Math.round(crop.w); c.height = Math.round(crop.h);
-      const g2 = c.getContext('2d'); g2.fillStyle = '#fff'; g2.fillRect(0, 0, c.width, c.height);
-      g2.drawImage(foto, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
-      if (apagar.length) {
-        g2.lineCap = 'round'; g2.lineJoin = 'round';
-        apagar.forEach(st => {
-          // pinta com a cor do papel perto do traço
-          const p0 = st.pts[0], d = g2.getImageData(Math.max(0, Math.min(c.width - 1, Math.round(p0.x - crop.x))), Math.max(0, Math.min(c.height - 1, Math.round(p0.y - crop.y - st.r * 1.5))), 1, 1).data;
-          g2.strokeStyle = 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')';
-          g2.lineWidth = st.r * 2; g2.beginPath();
-          st.pts.forEach((p, i) => { if (i) g2.lineTo(p.x - crop.x, p.y - crop.y); else g2.moveTo(p.x - crop.x, p.y - crop.y); });
-          if (st.pts.length === 1) g2.lineTo(st.pts[0].x - crop.x + 0.1, st.pts[0].y - crop.y);
-          g2.stroke();
-        });
-      }
-      const A = LeituraFoto.analisarFoto(c);
-      // um bloco só: é ele. Vários: o maior (a conta enquadrada costuma ser a principal)
-      if (A.blocos.length) r = A.blocos.slice().sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h)[0].leitura;
-      if (A.blocos.length > 1) {
-        const r2 = LeituraFoto.lerRegiao(foto, crop, apagar);
-        if (r2 && r2.symbols.length > r.symbols.length) r = r2;
-      }
-      if (!r) r = LeituraFoto.lerRegiao(foto, crop, apagar);
-    } catch (e) { try { r = LeituraFoto.lerRegiao(foto, crop, apagar); } catch (_) { r = null; } }
+      const R = LeituraFoto.recortarQuad(foto, quad, apagar), pv = $('#capPrev');
+      const k = Math.min(1, 640 / R.img.width, 160 / R.img.height);
+      const t = document.createElement('canvas'); t.width = R.img.width; t.height = R.img.height; t.getContext('2d').putImageData(R.img, 0, 0);
+      pv.width = Math.max(1, Math.round(R.img.width * k)); pv.height = Math.max(1, Math.round(R.img.height * k));
+      pv.getContext('2d').drawImage(t, 0, 0, pv.width, pv.height);
+    } catch (_) {}
     lido = r;
     etapa('res');
     if (!r || !r.tree.length) {
@@ -348,20 +295,12 @@
   $('#capFechar2').addEventListener('click', fechar);
   $('#capFoto').addEventListener('click', capturar);
   $('#capGaleria').addEventListener('click', () => $('#capArquivo').click());
-  $('#capRefazer').addEventListener('click', () => {
-    if (blocos.length) { etapa('sel'); atualizarSel(); return; } // volta para a escolha das contas
-    etapa('cam'); ligarCamera();
-  });
-  $('#capSelRefazer').addEventListener('click', () => { etapa('cam'); ligarCamera(); });
-  $('#capSelManual').addEventListener('click', manual);
-  $('#capSelUsar').addEventListener('click', usarEscolhido);
+  $('#capRefazer').addEventListener('click', () => { etapa('cam'); ligarCamera(); });
   $('#capLer').addEventListener('click', ler);
-  $('#capVoltar').addEventListener('click', () => { etapa('ajuste'); medir(); desenhar(); });
-  const voltarSel = $('#capVoltarSel');
-  if (voltarSel) voltarSel.addEventListener('click', () => { etapa('sel'); atualizarSel(); });
+  $('#capVoltar').addEventListener('click', () => { etapa('ajuste'); medir(true); desenhar(); });
   $('#capUsar').addEventListener('click', usar);
   const mi = $('#menuCapturar');
   if (mi) mi.addEventListener('click', () => { const m = $('#menu'); if (m) m.hidden = true; abrir(); });
 
-  window.CalcCaptura = { abrir, fechar, usarImagem, aTela, get blocos() { return blocos; }, escolher(i) { escolhido = i; atualizarSel(); }, caixaTela, manual, get crop() { return crop; }, set crop(c) { crop = c; desenhar(); }, ler, usar };
+  window.CalcCaptura = { abrir, fechar, usarImagem, aTela, get quad() { return quad; }, set quad(q) { quad = q; desenhar(); }, get escala() { return foto ? foto.width : 0; }, ler, usar };
 })();

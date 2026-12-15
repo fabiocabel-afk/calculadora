@@ -9,43 +9,116 @@
   const MAXW = 1400, MAXH = 700;
 
   // ---------- imagem → binário ----------
-  function toGray(img) {
-    const { width: W, height: H, data } = img;
-    const g = new Float32Array(W * H);
-    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
-    return g;
+  // ---------- duas cores: fundo (a maioria) × escrita (a minoria) ----------
+  // Não importa se é caneta escura no papel claro ou giz claro no quadro escuro: o fundo é a cor
+  // que ocupa mais lugar em cada pedaço da imagem; escrita é o que foge bastante dessa cor.
+  // Compara pela cor (azul no cinza separa mesmo com o mesmo brilho) e com a vizinhança (sombra não vira tinta).
+  function duasCores(img, mascara) {
+    const W = img.width, H = img.height, N = W * H, px = img.data;
+    const cfg = root.__cfgLeitura || {};
+    // 1) alisa a granulação (média 3x3, separável); foto com muito ruído passa mais vezes
+    const C = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+    for (let c = 0; c < 3; c++) for (let i = 0; i < N; i++) C[c][i] = px[i * 4 + c];
+    const tmp = new Float32Array(N);
+    const alisar = o => {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x; let s = 0, n = 0;
+        for (let dx = -1; dx <= 1; dx++) { const X = x + dx; if (X >= 0 && X < W) { s += o[i + dx]; n++; } }
+        tmp[i] = s / n;
+      }
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x; let s = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) { const Y = y + dy; if (Y >= 0 && Y < H) { s += tmp[i + dy * W]; n++; } }
+        o[i] = s / n;
+      }
+    };
+    // ruído: diferença típica entre vizinhos (no papel liso é quase zero)
+    const dif = []; for (let i = W + 1; i < N - 1; i += 7) dif.push(Math.abs(C[1][i] - C[1][i + 1]) + Math.abs(C[1][i] - C[1][i + W]));
+    dif.sort((a, b) => a - b);
+    const ruido = dif.length ? dif[dif.length >> 1] : 0;
+    const passadas = cfg.passadas != null ? cfg.passadas : (ruido > 14 ? 3 : ruido > 7 ? 2 : 1);
+    for (let c = 0; c < 3; c++) for (let k = 0; k < passadas; k++) alisar(C[c]);
+    // 2) cor do fundo por blocos: mediana de cada canal (a escrita é minoria, não puxa a mediana)
+    const T = Math.max(20, Math.min(128, Math.round(Math.min(W, H) / 2.2)));
+    const nx = Math.max(1, Math.ceil(W / T)), ny = Math.max(1, Math.ceil(H / T));
+    const fundo = new Float32Array(nx * ny * 3), temF = new Uint8Array(nx * ny);
+    const hist = new Uint32Array(256 * 3);
+    const mediana = (h, off, tot) => { let a = 0; for (let v = 0; v < 256; v++) { a += h[off + v]; if (a * 2 >= tot) return v; } return 255; };
+    for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
+      hist.fill(0); let tot = 0;
+      const x0 = tx * T, y0 = ty * T, x1 = Math.min(W, x0 + T), y1 = Math.min(H, y0 + T);
+      for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) {
+        const i = y * W + x; if (mascara && mascara[i]) continue;
+        hist[C[0][i] | 0]++; hist[256 + (C[1][i] | 0)]++; hist[512 + (C[2][i] | 0)]++; tot++;
+      }
+      const k = ty * nx + tx;
+      if (tot > 8) { temF[k] = 1; for (let c = 0; c < 3; c++) fundo[k * 3 + c] = mediana(hist, c * 256, tot); }
+    }
+    // bloco vazio (todo apagado) ou muito diferente dos vizinhos (cheio de tinta): usa a mediana dos vizinhos
+    const viz = (tx, ty, c) => { const v = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = tx + dx, Y = ty + dy; if (X >= 0 && Y >= 0 && X < nx && Y < ny && temF[Y * nx + X]) v.push(fundo[(Y * nx + X) * 3 + c]); } v.sort((a, b) => a - b); return v.length ? v[v.length >> 1] : null; };
+    const fundo2 = fundo.slice();
+    for (let ty = 0; ty < ny; ty++) for (let tx = 0; tx < nx; tx++) {
+      const k = ty * nx + tx, m = [viz(tx, ty, 0), viz(tx, ty, 1), viz(tx, ty, 2)];
+      if (m[0] === null) { for (let c = 0; c < 3; c++) fundo2[k * 3 + c] = 255; continue; }
+      const dist = temF[k] ? Math.hypot(fundo[k * 3] - m[0], fundo[k * 3 + 1] - m[1], fundo[k * 3 + 2] - m[2]) : 1e9;
+      if (dist > 35) for (let c = 0; c < 3; c++) fundo2[k * 3 + c] = m[c];
+    }
+    // 3) distância de cada ponto até a cor do fundo dele (fundo interpolado entre os centros dos blocos)
+    const d = new Float32Array(N);
+    for (let y = 0; y < H; y++) {
+      let fy = (y + 0.5) / T - 0.5; fy = Math.max(0, Math.min(ny - 1, fy));
+      const y0 = Math.floor(fy), y1 = Math.min(ny - 1, y0 + 1), wy = fy - y0;
+      for (let x = 0; x < W; x++) {
+        let fx = (x + 0.5) / T - 0.5; fx = Math.max(0, Math.min(nx - 1, fx));
+        const x0 = Math.floor(fx), x1 = Math.min(nx - 1, x0 + 1), wx = fx - x0;
+        const i = y * W + x;
+        if (mascara && mascara[i]) { d[i] = 0; continue; }
+        let s = 0;
+        for (let c = 0; c < 3; c++) {
+          const f = (1 - wy) * ((1 - wx) * fundo2[(y0 * nx + x0) * 3 + c] + wx * fundo2[(y0 * nx + x1) * 3 + c]) + wy * ((1 - wx) * fundo2[(y1 * nx + x0) * 3 + c] + wx * fundo2[(y1 * nx + x1) * 3 + c]);
+          const v = C[c][i] - f; s += v * v;
+        }
+        d[i] = Math.sqrt(s);
+      }
+    }
+    // 4) limite entre "fundo" e "escrita": Otsu no histograma das distâncias, nunca abaixo do ruído
+    const hd = new Uint32Array(256); let tot = 0;
+    for (let i = 0; i < N; i += 2) { hd[Math.min(255, d[i] | 0)]++; tot++; }
+    let a = 0, med = 0; for (let v = 0; v < 256; v++) { a += hd[v]; if (a * 2 >= tot) { med = v; break; } }
+    let sum = 0; for (let v = 0; v < 256; v++) sum += v * hd[v];
+    let sB = 0, wB = 0, best = 0, otsu = 0;
+    for (let v = 0; v < 256; v++) {
+      wB += hd[v]; if (!wB) continue; const wF = tot - wB; if (!wF) break;
+      sB += v * hd[v]; const mB = sB / wB, mF = (sum - sB) / wF, bt = wB * wF * (mB - mF) * (mB - mF);
+      if (bt > best) { best = bt; otsu = v; }
+    }
+    const thr = Math.max(otsu, 3 * med + 10, 22);
+    // 5) histerese: ponto forte é escrita; ponto médio só se encostar num forte (o traço não se parte)
+    const bin = new Uint8Array(N), fila = new Int32Array(N); let q = 0;
+    for (let i = 0; i < N; i++) if (d[i] >= thr) { bin[i] = 1; fila[q++] = i; }
+    const fraco = (cfg.fraco || (ruido > 7 ? 0.55 : 0.75)) * thr;
+    for (let h = 0; h < q; h++) {
+      const i = fila[h], x = i % W, y = (i / W) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        const k = Y * W + X; if (!bin[k] && d[k] >= fraco) { bin[k] = 1; fila[q++] = k; }
+      }
+    }
+    // "cinza" equivalente: escrita escura, fundo claro (usado para achar linhas fracas do caderno)
+    const g = new Float32Array(N);
+    for (let i = 0; i < N; i++) g[i] = 255 - Math.min(255, d[i] * 128 / thr);
+    return { bin, g, thr, d };
   }
-  // Sauvola com imagens integrais: aguenta sombra e luz desigual
-  function binarize(g, W, H) {
-    const I = new Float64Array((W + 1) * (H + 1)), I2 = new Float64Array((W + 1) * (H + 1));
-    for (let y = 0; y < H; y++) {
-      let s = 0, s2 = 0;
-      for (let x = 0; x < W; x++) {
-        const v = g[y * W + x]; s += v; s2 += v * v;
-        const k = (y + 1) * (W + 1) + x + 1;
-        I[k] = I[k - W - 1] + s; I2[k] = I2[k - W - 1] + s2;
-      }
-    }
-    const r = Math.max(7, Math.round(Math.min(W, H) / 14));
-    const out = new Uint8Array(W * H);
-    // contraste global: se a imagem é quase lisa, nada é tinta
-    let gmin = 255, gmax = 0; for (let i = 0; i < g.length; i += 7) { gmin = Math.min(gmin, g[i]); gmax = Math.max(gmax, g[i]); }
-    const pouco = gmax - gmin < 25;
-    for (let y = 0; y < H; y++) {
-      const y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
-      for (let x = 0; x < W; x++) {
-        const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1);
-        const n = (x1 - x0) * (y1 - y0);
-        const a = y1 * (W + 1) + x1, b = y0 * (W + 1) + x1, c = y1 * (W + 1) + x0, d = y0 * (W + 1) + x0;
-        const m = (I[a] - I[b] - I[c] + I[d]) / n;
-        const v2 = (I2[a] - I2[b] - I2[c] + I2[d]) / n - m * m;
-        const sd = Math.sqrt(Math.max(0, v2));
-        const T = m * (1 + 0.2 * (sd / 128 - 1));
-        const v = g[y * W + x];
-        out[y * W + x] = !pouco && v < T && v < m - 8 ? 1 : 0;
-      }
-    }
-    return out;
+
+  // espessura típica do traço (2 × área ÷ contorno) nos símbolos maiores
+  function espessura(comps, bin, W, H) {
+    const big = comps.slice().sort((a, b) => b.area - a.area).slice(0, 8);
+    const v = big.map(c => {
+      let borda = 0;
+      for (const q of c.pix) { const x = q % W, y = (q / W) | 0; if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || !bin[q - 1] || !bin[q + 1] || !bin[q - W] || !bin[q + W]) borda++; }
+      return 2 * c.area / Math.max(1, borda);
+    }).sort((a, b) => a - b);
+    return v.length ? Math.max(1, v[v.length >> 1]) : 2;
   }
 
   // apaga linhas compridas do caderno (pauta/quadriculado): retas longas e mais claras que a tinta,
@@ -66,7 +139,7 @@
         const len = j - k;
         if (len >= compMin) {
           const fraca = (claro - soma / len) < 0.6 * contraste;
-          if (fraca || len >= 0.9 * total) for (let t = k; t < j; t++) b[ini + t * passo] = 0;
+          if (fraca || (len >= 0.9 * total && k <= 2 && j >= n - 2)) for (let t = k; t < j; t++) b[ini + t * passo] = 0;
         }
         k = j;
       }
@@ -151,14 +224,26 @@
 
   // ---------- leitura ----------
   /** img: ImageData (já recortada). Retorna { symbols, items, tree, debug } */
-  function lerImageData(img) {
+  function lerImageData(img, mascara) {
     const W = img.width, H = img.height;
-    const g = toGray(img);
-    const bin0 = binarize(g, W, H);
+    const dc = duasCores(img, mascara);
+    const g = dc.g, bin0 = dc.bin;
     tirarLinhas(bin0, g, W, H);
     const bin = fechar(bin0, W, H);
     if (root.__dbg) root.__dbg.bin = { bin, W, H };
     let comps = components(bin, W, H);
+    // granulação: pontinhos bem menores que a espessura do traço não são escrita
+    if (comps.length) {
+      const sw = espessura(comps, bin, W, H);
+      comps = comps.filter(c => Math.max(c.w, c.h) >= 0.8 * sw || c.area >= 0.6 * sw * sw);
+      // manchinha fraca (granulação de foto escura): a tinta de verdade é tão forte quanto o resto da conta
+      comps.forEach(c => { let s = 0; for (const q of c.pix) s += dc.d[q]; c.forca = s / c.pix.length; });
+      const grandes = comps.filter(c => c.area >= 12 * sw * sw).map(c => c.forca).sort((a, b) => a - b);
+      if (grandes.length) {
+        const ref = grandes[grandes.length >> 1];
+        comps = comps.filter(c => c.area >= 12 * sw * sw || c.forca >= 0.72 * ref);
+      }
+    }
     // sujeira e linhas do caderno / bordas
     const minA = Math.max(4, W * H * 0.00004);
     comps = comps.filter(c => {
@@ -166,7 +251,8 @@
       if (c.w > 0.65 * W && c.h < 0.06 * H) return false;           // linha da pauta
       if (c.h > 0.8 * H && c.w < 0.04 * W) return false;            // margem / linha vertical
       if (c.area > 0.3 * W * H) return false;                        // sombra grande
-      if ((c.x === 0 || c.y === 0 || c.x + c.w >= W || c.y + c.h >= H) && (c.w > 0.4 * W || c.h > 0.6 * H)) return false; // borda do papel
+      // borda do papel / mesa entrando no recorte: mancha cheia encostada na borda (traço de conta é fino)
+      if ((c.x === 0 || c.y === 0 || c.x + c.w >= W || c.y + c.h >= H) && (c.w > 0.4 * W || c.h > 0.6 * H) && c.area / (c.w * c.h) > 0.45) return false;
       return true;
     });
     if (!comps.length) return { symbols: [], items: [], tree: [], empty: true };
@@ -186,8 +272,39 @@
     const lineH = hs.length ? hs[Math.floor(hs.length * 0.6)] : Math.max(...comps.map(c => c.h));
     // pontos minúsculos demais são sujeira (exceto se parecerem vírgula/ponto perto da linha)
     comps = comps.filter(c => Math.max(c.w, c.h) >= 0.08 * lineH);
-    comps = separarGrudados(comps, bin, W, lineH);
-    const isBar = c => c.w >= 2.0 * c.h && c.h < 0.35 * lineH && c.w > 0.25 * lineH;
+    comps = separarGrudados(comps, bin, W, lineH, espessura(comps, bin, W, H));
+    // lasquinha de outro símbolo cortada pela borda do recorte (lado esquerdo/direito)
+    comps = comps.filter(c => !((c.x === 0 || c.x + c.w >= W) && c.w < 0.15 * lineH && c.h < 1.2 * lineH));
+    // pé de número da linha de cima (ou topo da de baixo) cortado pela borda de cima/baixo
+    comps = comps.filter(c => !((c.y === 0 || c.y + c.h >= H) && c.h < 0.3 * lineH));
+    // letra em bolinha ((A), (B)…) que entrou no recorte: anel redondo com algo no meio → fora, com o miolo
+    {
+      const dentro = (a, o) => o.x >= a.x - 1 && o.y >= a.y - 1 && o.x + o.w <= a.x + a.w + 1 && o.y + o.h <= a.y + a.h + 1;
+      const tira = new Set();
+      comps.forEach(o => {
+        const asp = o.w / o.h;
+        if (asp < 0.8 || asp > 1.3 || Math.max(o.w, o.h) < 0.85 * lineH || o.h > 2.6 * lineH || o._rec) return;
+        const cx0 = o.x + o.w / 2, cy0 = o.y + o.h / 2, R = Math.min(o.w, o.h) / 2;
+        const set = new Set(o.pix);
+        let bate = 0; const NR = 24;
+        for (let t = 0; t < NR; t++) {
+          const ax = Math.cos(t * 2 * Math.PI / NR), ay = Math.sin(t * 2 * Math.PI / NR);
+          for (let rr = 0.55; rr <= 1.02; rr += 0.03) { const X = Math.round(cx0 + ax * rr * o.w / 2), Y = Math.round(cy0 + ay * rr * o.h / 2); if (set.has(Y * W + X)) { bate++; break; } }
+        }
+        let borda = 0; for (const q of o.pix) { if (Math.hypot(((q % W) - cx0) / (o.w / 2), (((q / W) | 0) - cy0) / (o.h / 2)) > 0.62) borda++; }
+        const meio = comps.filter(m => m !== o && dentro(o, m));
+        let tinta = 0; const a0 = Math.round(cx0 - 0.3 * R), a1 = Math.round(cx0 + 0.3 * R), c0 = Math.round(cy0 - 0.3 * R), c1 = Math.round(cy0 + 0.3 * R);
+        for (let y = c0; y <= c1; y++) for (let x = a0; x <= a1; x++) if (bin[y * W + x]) tinta++;
+        const temMeio = meio.length > 0 || tinta > 0.04 * (a1 - a0 + 1) * (c1 - c0 + 1);
+        // só no começo da conta (à esquerda de tudo o que é grande)
+        const primeiro = !comps.some(m => m !== o && !meio.includes(m) && m.h > 0.5 * lineH && m.x + m.w < o.x + 0.3 * o.w);
+        if (temMeio && primeiro && bate >= 0.75 * NR && borda > 0.5 * o.area) { tira.add(o); meio.forEach(m => tira.add(m)); }
+      });
+      if (tira.size) comps = comps.filter(c => !tira.has(c));
+    }
+    // traço de fração/menos: deitado e fino (aceita um pouco inclinado: a espessura média é que conta)
+    const isBar = c => (c.w >= 2.0 * c.h && c.h < 0.35 * lineH && c.w > 0.25 * lineH) ||
+      (c.w >= 2.8 * c.h && c.w > 0.8 * lineH && c.h < 0.55 * lineH && c.area / c.w < 0.2 * lineH);
     const isDot = c => Math.max(c.w, c.h) < 0.28 * lineH && !isBar(c);
     const cx = c => c.x + c.w / 2, cy = c => c.y + c.h / 2;
 
@@ -224,7 +341,13 @@
         if (Math.abs(cx(a) - cx(b)) < 0.15 * lineH && gapY < 0.4 * lineH) uni(i, j);
         continue;
       }
-      if (a._rec || b._rec) continue;
+      if (a._rec || b._rec) {
+        // pé da raiz que se soltou do resto (falha da caneta): pedaço no canto de baixo, à esquerda
+        const R = a._rec ? a : b, P = a._rec ? b : a;
+        if (!P._rec && P.x + P.w < R.x + 0.25 * R.w && P.x + P.w > R.x - 0.3 * lineH && P.y > R.y + 0.5 * R.h &&
+            P.y < R.y + R.h && P.h < 0.9 * R.h && Math.min(Math.abs(P.x + P.w - R.x), Math.abs(P.x - R.x)) < 0.35 * lineH) uni(i, j);
+        continue;
+      }
       // pedaços quebrados do mesmo caractere (letra falhada, %, i…)
       const narrow = a.w < b.w ? a : b, wide = narrow === a ? b : a;
       if ((ovx > 0.5 * narrow.w || (cx(narrow) > wide.x && cx(narrow) < wide.x + wide.w)) && gapY < 0.18 * lineH) uni(i, j);
@@ -269,7 +392,9 @@
       const x1 = Math.max(...gr.map(c => c.x + c.w)), y1 = Math.max(...gr.map(c => c.y + c.h));
       const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       infoUlt = null;
-      const cls = classify(gr, box, W, lineH, isBar, isDot, comps, baseY);
+      let cls = classify(gr, box, W, lineH, isBar, isDot, comps, baseY);
+      // "+" e "x" são quase quadrados; alto e estreito assim é "1" (com bandeirinha ou pezinho)
+      if ((cls === '+' || cls === 'x' || cls === '×') && box.w < 0.6 * box.h && box.h > 0.6 * lineH) cls = '1';
       if (cls) syms.push(Object.assign({ id: nid++, cls, info: infoUlt }, box));
     }
     // "×" pequeno e no meio da linha ≠ "x" da equação
@@ -311,12 +436,12 @@
   }
 
   // números escritos grudados ("200" num traço só): corta nas colunas mais finas
-  function separarGrudados(comps, bin, W, lineH) {
+  function separarGrudados(comps, bin, W, lineH, sw) {
     const out = [];
     const fila = comps.slice();
     while (fila.length) {
       const c = fila.pop();
-      if (c._rec || c.h < 0.6 * lineH || c.w < 1.15 * c.h || c.w < 0.9 * lineH || c.area / (c.w * c.h) > 0.45 || c.w >= 2.0 * c.h && c.h < 0.35 * lineH) { out.push(c); continue; }
+      if (c._rec || c.h < 0.6 * lineH || c.w < 1.15 * c.h || c.w < 0.9 * lineH || c.area / (c.w * c.h) > 0.6 || c.w >= 2.0 * c.h && c.h < 0.35 * lineH) { out.push(c); continue; }
       const col = new Array(c.w).fill(0);
       for (const q of c.pix) col[q % W - c.x]++;
       const m = Math.max(2, Math.round(0.28 * c.h));
@@ -326,6 +451,13 @@
       for (let i = 0; i + 1 < bur.length && best < 0; i++) {
         const e = bur[i].x + bur[i].w, d = bur[i + 1].x;
         if (d >= e - 1) { const x = Math.round((e + d) / 2) - c.x; if (x > m && x < c.w - m) { best = x; bv = 0; } }
+      }
+      // um buraco só, encostado num lado ("20", "05"): corta logo do lado de fora do buraco
+      if (best < 0 && bur.length === 1 && sw) {
+        const b = bur[0], esq = b.x - c.x, dir = c.x + c.w - (b.x + b.w);
+        const corteE = Math.round(esq - 1.3 * sw), corteD = Math.round(b.x + b.w - c.x + 1.3 * sw);
+        if (esq > 0.6 * c.h && corteE > m) { best = corteE; bv = 0; }
+        else if (dir > 0.6 * c.h && corteD < c.w - m) { best = corteD; bv = 0; }
       }
       if (best < 0) for (let x = m; x < c.w - m; x++) {
         const v = col[x] + 0.5 * (col[x - 1] + col[x + 1]);
@@ -359,9 +491,10 @@
       return (box.y + box.h > baseY + 0.06 * lineH || box.h > 1.6 * box.w) ? ',' : '.';
     const pix = [].concat(...gr.map(c => c.pix));
     // raiz: traço que "cobre" outros símbolos (o telhado passa por cima)
-    if (gr.length === 1 && box.w > 0.8 * box.h && box.h > 0.9 * lineH) {
-      const inside = all.filter(o => o !== gr[0] && o.x > box.x + 0.25 * box.w && o.x + o.w <= box.x + box.w + 2 && o.y > box.y + 0.08 * box.h && o.y + o.h <= box.y + box.h + 2);
-      const dens = gr[0].area / (box.w * box.h);
+    const raizGr = gr.length === 1 || (gr.some(c => c._rec) && gr.every(c => c._rec || c.area < 0.3 * Math.max(...gr.map(o => o.area))));
+    if (raizGr && box.w > 0.8 * box.h && box.h > 0.9 * lineH) {
+      const inside = all.filter(o => !gr.includes(o) && o.x > box.x + 0.25 * box.w && o.x + o.w <= box.x + box.w + 2 && o.y > box.y + 0.08 * box.h && o.y + o.h <= box.y + box.h + 2);
+      const dens = gr.reduce((a, c) => a + c.area, 0) / (box.w * box.h);
       if (inside.length && dens < 0.2) return '√';
     }
     const sk = skeleton(pix, W, box.x, box.y, box.w, box.h);
@@ -433,20 +566,6 @@
     const out = [];
     for (let i = 0; i < m.length; i++) if (!m[i]) out.push(pinta(i, 3));
     return out;
-  }
-  function buracoArea(pix, W, box) {
-    const pw = box.w + 2, ph = box.h + 2, m = new Uint8Array(pw * ph);
-    for (const q of pix) m[(((q / W) | 0) - box.y + 1) * pw + (q % W - box.x + 1)] = 1;
-    const st = [0]; m[0] = 2;
-    while (st.length) {
-      const q = st.pop(), x = q % pw, y = (q / pw) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= pw || Y >= ph) continue;
-        const k = Y * pw + X; if (!m[k]) { m[k] = 2; st.push(k); }
-      }
-    }
-    let presos = 0; for (let i = 0; i < m.length; i++) if (!m[i]) presos++;
-    return presos;
   }
   function temBuraco(pix, W, box) {
     const pw = box.w + 2, ph = box.h + 2, m = new Uint8Array(pw * ph);
@@ -532,157 +651,71 @@
   }
 
 
-  // ---------- foto inteira: acha cada conta (bloco de tinta), como no "selecionar texto" do Google ----------
-  // tira as letras em bolinha da margem, (A) (B)…; junta símbolos próximos em blocos; lê cada bloco.
-  function analisarFoto(fonte, opts) {
-    opts = opts || {};
-    const FW = fonte.width, FH = fonte.height;
-    const k = Math.min(1, 1500 / Math.max(FW, FH));
-    const W = Math.max(8, Math.round(FW * k)), H = Math.max(8, Math.round(FH * k));
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
+  // ---------- recorte por 4 cantos (pode ser torto): estica para um retângulo reto ----------
+  // quad: [sup-esq, sup-dir, inf-dir, inf-esq] em coordenadas da foto
+  function homografia(q) { // quadrado unitário → quadrilátero (Heckbert)
+    const [p0, p1, p2, p3] = q;
+    const sx = p0.x - p1.x + p2.x - p3.x, sy = p0.y - p1.y + p2.y - p3.y;
+    let a, b, c, d, e, f, g, h;
+    if (Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9) {
+      a = p1.x - p0.x; b = p2.x - p1.x; c = p0.x; d = p1.y - p0.y; e = p2.y - p1.y; f = p0.y; g = 0; h = 0;
+    } else {
+      const dx1 = p1.x - p2.x, dx2 = p3.x - p2.x, dy1 = p1.y - p2.y, dy2 = p3.y - p2.y;
+      const den = dx1 * dy2 - dx2 * dy1;
+      g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den;
+      a = p1.x - p0.x + g * p1.x; b = p3.x - p0.x + h * p3.x; c = p0.x;
+      d = p1.y - p0.y + g * p1.y; e = p3.y - p0.y + h * p3.y; f = p0.y;
+    }
+    return (u, v) => { const w = g * u + h * v + 1; return { x: (a * u + b * v + c) / w, y: (d * u + e * v + f) / w }; };
+  }
+  function recortarQuad(fonte, quad, apagar) {
+    const L = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+    let ow = Math.max(L(quad[0], quad[1]), L(quad[3], quad[2])), oh = Math.max(L(quad[0], quad[3]), L(quad[1], quad[2]));
+    const k = Math.min(1, MAXW / ow, MAXH / oh);
+    ow = Math.max(8, Math.round(ow * k)); oh = Math.max(8, Math.round(oh * k));
+    // pedaço da foto que contém o quadrilátero
+    const bx0 = Math.max(0, Math.floor(Math.min(...quad.map(p => p.x))) - 1), by0 = Math.max(0, Math.floor(Math.min(...quad.map(p => p.y))) - 1);
+    const bx1 = Math.min(fonte.width, Math.ceil(Math.max(...quad.map(p => p.x))) + 2), by1 = Math.min(fonte.height, Math.ceil(Math.max(...quad.map(p => p.y))) + 2);
+    const bw = Math.max(1, bx1 - bx0), bh = Math.max(1, by1 - by0);
+    const c = document.createElement('canvas'); c.width = bw; c.height = bh;
     const cg = c.getContext('2d', { willReadFrequently: true });
-    cg.fillStyle = '#fff'; cg.fillRect(0, 0, W, H); cg.drawImage(fonte, 0, 0, W, H);
-    const img = cg.getImageData(0, 0, W, H);
-    const g = toGray(img);
-    const b0 = binarize(g, W, H);
-    tirarLinhas(b0, g, W, H);
-    const bin = fechar(b0, W, H);
-    let comps = components(bin, W, H);
-    // tinta "de verdade": mais escura que o papel em volta (o que aparece do verso da folha é fraco)
-    const tons = []; for (let i = 0; i < bin.length; i += 5) if (bin[i]) tons.push(g[i]);
-    tons.sort((a, b) => a - b);
-    const escuro = tons.length ? tons[Math.floor(tons.length * 0.1)] : 0;
-    comps.forEach(o => { let s = 0; for (const q of o.pix) s += g[q]; o.tom = s / o.pix.length; });
-    const papel = o => { // papel em volta do componente
-      const x0 = Math.max(0, o.x - 4), x1 = Math.min(W - 1, o.x + o.w + 4), y0 = Math.max(0, o.y - 4), y1 = Math.min(H - 1, o.y + o.h + 4);
-      const v = []; for (let x = x0; x <= x1; x += 2) { v.push(g[y0 * W + x], g[y1 * W + x]); } for (let y = y0; y <= y1; y += 2) { v.push(g[y * W + x0], g[y * W + x1]); }
-      v.sort((a, b) => a - b); return v[Math.floor(v.length / 2)];
-    };
-    comps = comps.filter(o => {
-      if (Math.max(o.w, o.h) < 3) return false;
-      if (o.area > 0.05 * W * H || o.w > 0.6 * W || o.h > 0.4 * H) return false;
-      const p = papel(o);
-      return p - o.tom > 0.45 * Math.max(20, p - escuro);
-    });
-    if (!comps.length) return { blocos: [], escala: k };
-    const hs = comps.filter(o => o.h >= 6 && o.w < 2.5 * o.h).map(o => o.h).sort((a, b) => a - b);
-    // altura típica de caractere: mediana dos componentes "de tamanho de letra"
-    let ch = hs.length ? hs[Math.floor(hs.length * 0.75)] : 20;
-    comps = comps.filter(o => Math.max(o.w, o.h) >= 0.15 * ch);
-    const hs2 = comps.filter(o => o.h >= 0.4 * ch && o.w < 2.5 * o.h).map(o => o.h).sort((a, b) => a - b);
-    if (hs2.length) ch = hs2[Math.floor(hs2.length * 0.5)];
-
-    // letras em bolinha: anel quase redondo com tinta no meio (o "0" é vazio no meio)
-    const dentro = (a, o) => o.x >= a.x - 1 && o.y >= a.y - 1 && o.x + o.w <= a.x + a.w + 1 && o.y + o.h <= a.y + a.h + 1;
-    const tira = new Set();
-    comps.forEach(o => {
-      const asp = o.w / o.h;
-      if (asp < 0.72 || asp > 1.4 || Math.max(o.w, o.h) < 1.2 * ch || o.h > 2.6 * ch) return;
-      const cx0 = o.x + o.w / 2, cy0 = o.y + o.h / 2, R = Math.min(o.w, o.h) / 2;
-      // anel (pode ter uma falha): raios saindo do centro batem no traço perto da borda
-      const set = new Set(o.pix);
-      let bate = 0; const NR = 24;
-      for (let t = 0; t < NR; t++) {
-        const ax = Math.cos(t * 2 * Math.PI / NR), ay = Math.sin(t * 2 * Math.PI / NR);
-        for (let rr = 0.55; rr <= 1.02; rr += 0.03) {
-          const X = Math.round(cx0 + ax * rr * o.w / 2), Y = Math.round(cy0 + ay * rr * o.h / 2);
-          if (set.has(Y * W + X)) { bate++; break; }
-        }
-      }
-      let borda = 0; for (const q of o.pix) { const d = Math.hypot(((q % W) - cx0) / (o.w / 2), (((q / W) | 0) - cy0) / (o.h / 2)); if (d > 0.62) borda++; }
-      const meio = comps.filter(m => m !== o && dentro(o, m));
-      let tintaMeio = 0; const a0 = Math.round(cx0 - 0.3 * R), a1 = Math.round(cx0 + 0.3 * R), c0 = Math.round(cy0 - 0.3 * R), c1 = Math.round(cy0 + 0.3 * R);
-      for (let y = c0; y <= c1; y++) for (let x = a0; x <= a1; x++) if (bin[y * W + x]) tintaMeio++;
-      const temMeio = meio.length > 0 || tintaMeio > 0.04 * (a1 - a0 + 1) * (c1 - c0 + 1);
-      if (temMeio && bate >= 0.75 * NR && borda > 0.5 * o.area) { tira.add(o); meio.forEach(m => tira.add(m)); }
-    });
-    comps = comps.filter(o => !tira.has(o));
-
-    // junta em blocos: vizinhos de lado (até ~1 letra de distância) e de cima/baixo bem perto
-    const ex = 0.75 * ch, ey = 0.22 * ch;
-    const barra = o => o.w >= 2 * o.h && o.h < 0.45 * ch;
-    const par = comps.map((_, i) => i);
-    const find = i => (par[i] === i ? i : (par[i] = find(par[i])));
-    for (let i = 0; i < comps.length; i++) for (let j = i + 1; j < comps.length; j++) {
-      const a = comps[i], b = comps[j];
-      const gx = Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w);
-      const gy = Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h);
-      if (gx < 2 * ex && gy < 2 * ey) par[find(i)] = find(j);
-      else if (gx < 0 && gy < 0.7 * ch && (barra(a) || barra(b))) par[find(i)] = find(j); // fração: número em cima/embaixo do traço
-    }
-    const grupos = {};
-    comps.forEach((o, i) => { const r = find(i); (grupos[r] = grupos[r] || []).push(o); });
-    let blocos = Object.values(grupos).filter(gr => gr.some(o => o.h >= 0.6 * ch) && (gr.length >= 2 || gr[0].h >= 0.8 * ch));
-    blocos = blocos.map(gr => {
-      const x0 = Math.min(...gr.map(o => o.x)), y0 = Math.min(...gr.map(o => o.y));
-      const x1 = Math.max(...gr.map(o => o.x + o.w)), y1 = Math.max(...gr.map(o => o.y + o.h));
-      return { comps: gr, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    });
-    // lê cada bloco na resolução original, só com a tinta dele (o resto vira papel)
-    const out = [];
-    blocos.sort((a, b) => (a.y + a.h / 2) - (b.y + b.h / 2) || a.x - b.x);
-    for (const bl of blocos) {
-      const m = Math.round(0.35 * ch);
-      const rx = Math.max(0, bl.x - m), ry = Math.max(0, bl.y - m);
-      const rw = Math.min(W, bl.x + bl.w + m) - rx, rh = Math.min(H, bl.y + bl.h + m) - ry;
-      // máscara (na escala reduzida) da tinta do bloco, engordada
-      const mk = new Uint8Array(rw * rh), dil = 3;
-      for (const o of bl.comps) for (const q of o.pix) {
-        const X = q % W - rx, Y = ((q / W) | 0) - ry;
-        for (let dy = -dil; dy <= dil; dy++) for (let dx = -dil; dx <= dil; dx++) {
-          const xx = X + dx, yy = Y + dy; if (xx >= 0 && yy >= 0 && xx < rw && yy < rh) mk[yy * rw + xx] = 1;
-        }
-      }
-      const src = { x: rx / k, y: ry / k, w: rw / k, h: rh / k };
-      const z = Math.min(1, MAXW / src.w, MAXH / src.h);
-      const cw = Math.max(8, Math.round(src.w * z)), chh = Math.max(8, Math.round(src.h * z));
-      const cc = document.createElement('canvas'); cc.width = cw; cc.height = chh;
-      const g2 = cc.getContext('2d', { willReadFrequently: true });
-      g2.drawImage(fonte, src.x, src.y, src.w, src.h, 0, 0, cw, chh);
-      const id = g2.getImageData(0, 0, cw, chh);
-      // fundo: cor do papel em volta → pinta onde não é tinta do bloco
-      let sr = 0, sg = 0, sb = 0, n = 0;
-      for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
-        const mx = Math.min(rw - 1, Math.floor(x * rw / cw)), my = Math.min(rh - 1, Math.floor(y * rh / chh));
-        if (!mk[my * rw + mx]) { const j = (y * cw + x) * 4; sr += id.data[j]; sg += id.data[j + 1]; sb += id.data[j + 2]; n++; }
-      }
-      if (n) { sr /= n; sg /= n; sb /= n; }
-      // fundo muito colorido (mesa de madeira, tecido…) não é papel: ignora o bloco
-      if (sr > 0 && (sr - sb) / sr > 0.45) continue;
-      for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
-        const mx = Math.min(rw - 1, Math.floor(x * rw / cw)), my = Math.min(rh - 1, Math.floor(y * rh / chh));
-        if (!mk[my * rw + mx]) { const j = (y * cw + x) * 4; id.data[j] = sr; id.data[j + 1] = sg; id.data[j + 2] = sb; }
-      }
-      let r = null;
-      try { r = lerImageData(id); } catch (e) { r = null; }
-      if (!r || !r.symbols.length) continue;
-      const cp = root.MathCore.computeItems(r.items);
-      out.push({ rect: src, leitura: r, calc: cp, img: opts.debug ? id : undefined });
-    }
-    return { blocos: out, escala: k, ch: ch / k };
-  }
-
-  /** Recorta (e reduz) uma região de uma imagem/canvas e lê. rect em pixels da fonte. */
-  function lerRegiao(fonte, rect, apagar) {
-    let { x, y, w, h } = rect;
-    const k = Math.min(1, MAXW / w, MAXH / h);
-    const c = document.createElement('canvas');
-    c.width = Math.max(8, Math.round(w * k)); c.height = Math.max(8, Math.round(h * k));
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(fonte, x, y, w, h, 0, 0, c.width, c.height);
-    // partes apagadas pela pessoa (borracha) viram papel branco
+    cg.drawImage(fonte, bx0, by0, bw, bh, 0, 0, bw, bh);
+    const src = cg.getImageData(0, 0, bw, bh).data;
+    // borracha: máscara na mesma área
+    let msrc = null;
     if (apagar && apagar.length) {
-      g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
+      cg.clearRect(0, 0, bw, bh); cg.strokeStyle = '#fff'; cg.lineCap = 'round'; cg.lineJoin = 'round';
       apagar.forEach(st => {
-        g.lineWidth = st.r * 2 * k; g.beginPath();
-        st.pts.forEach((p, i) => { const X = (p.x - x) * k, Y = (p.y - y) * k; if (i) g.lineTo(X, Y); else g.moveTo(X, Y); });
-        if (st.pts.length === 1) g.lineTo((st.pts[0].x - x) * k + 0.1, (st.pts[0].y - y) * k);
-        g.stroke();
+        cg.lineWidth = st.r * 2; cg.beginPath();
+        st.pts.forEach((p, i) => { if (i) cg.lineTo(p.x - bx0, p.y - by0); else cg.moveTo(p.x - bx0, p.y - by0); });
+        if (st.pts.length === 1) cg.lineTo(st.pts[0].x - bx0 + 0.1, st.pts[0].y - by0);
+        cg.stroke();
       });
+      msrc = cg.getImageData(0, 0, bw, bh).data;
     }
-    return lerImageData(g.getImageData(0, 0, c.width, c.height));
+    const map = homografia(quad);
+    const out = new ImageData(ow, oh), od = out.data;
+    const mask = msrc ? new Uint8Array(ow * oh) : null;
+    for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+      const p = map((x + 0.5) / ow, (y + 0.5) / oh);
+      const X = Math.max(0, Math.min(bw - 1.001, p.x - bx0 - 0.5)), Y = Math.max(0, Math.min(bh - 1.001, p.y - by0 - 0.5));
+      const x0 = X | 0, y0 = Y | 0, fx = X - x0, fy = Y - y0;
+      const i00 = (y0 * bw + x0) * 4, i10 = i00 + 4, i01 = i00 + bw * 4, i11 = i01 + 4;
+      const j = (y * ow + x) * 4;
+      for (let ch = 0; ch < 3; ch++) od[j + ch] = (1 - fy) * ((1 - fx) * src[i00 + ch] + fx * src[i10 + ch]) + fy * ((1 - fx) * src[i01 + ch] + fx * src[i11 + ch]);
+      od[j + 3] = 255;
+      if (mask) { const m = msrc[(Math.round(Y) * bw + Math.round(X)) * 4 + 3]; if (m > 60) mask[y * ow + x] = 1; }
+    }
+    return { img: out, mask };
+  }
+  function lerQuad(fonte, quad, apagar) {
+    const r = recortarQuad(fonte, quad, apagar);
+    return lerImageData(r.img, r.mask);
   }
 
-  root.LeituraFoto = { lerImageData, lerRegiao, analisarFoto, toTree };
+  function lerRegiao(fonte, rect, apagar) {
+    const { x, y, w, h } = rect;
+    return lerQuad(fonte, [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }], apagar);
+  }
+  root.LeituraFoto = { lerImageData, lerRegiao, lerQuad, recortarQuad, toTree };
 })(typeof window !== 'undefined' ? window : globalThis);
