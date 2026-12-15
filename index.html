@@ -243,6 +243,25 @@
   .ci-x { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--key); color: var(--muted); cursor: pointer; }
   .ci-x svg { width: 16px; height: 16px; fill: currentColor; }
   .modal.centro { align-items: center; padding: 16px; }
+  /* ---------- compartilhar o aplicativo ---------- */
+  .cp-app { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; height: 44px; border: 1.5px dashed var(--card-border); border-radius: 12px; background: transparent; color: var(--roxo); font: inherit; font-weight: 700; font-size: 14.5px; cursor: pointer; }
+  [data-theme="dark"] .cp-app { color: #d7b8ef; }
+  .cp-app svg { width: 20px; height: 20px; fill: currentColor; }
+  .app-share { position: relative; max-height: 90vh; overflow: auto; text-align: center; }
+  .app-share h3 { padding: 0 30px; }
+  .logo-mini b { font-weight: 800; color: var(--roxo); } .logo-mini i { font-style: normal; font-weight: 800; color: #6f9a1c; }
+  [data-theme="dark"] .logo-mini b { color: #e9dcf5; } [data-theme="dark"] .logo-mini i { color: var(--verde); }
+  .ap-sub { margin: 2px 0 10px; color: var(--muted); font-size: 14px; }
+  .ap-qr { display: block; width: 200px; height: 200px; margin: 0 auto 14px; image-rendering: pixelated; background: #fff; border-radius: 14px; padding: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+  .ap-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 6px; margin: 4px 0 14px; }
+  .ap-b { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 0; border-radius: 12px; }
+  .ap-b:active { background: var(--key); }
+  .ap-ic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+  .ap-ic svg { width: 26px; height: 26px; }
+  .ap-link { display: flex; align-items: center; gap: 8px; background: var(--key); border-radius: 12px; padding: 6px 6px 6px 12px; }
+  .ap-link span { flex: 1; min-width: 0; text-align: left; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ap-link .prim { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .ap-link .prim svg { width: 18px; height: 18px; fill: currentColor; }
   .modal.centro .caixa { border-radius: 18px; }
   .dtexto { color: var(--ink); font-size: 15px; line-height: 1.5; margin: 8px 0 0; }
   .instru-corpo { color: var(--ink); font-size: 15px; line-height: 1.5; margin-top: 8px; }
@@ -387,6 +406,27 @@
       <label>Título <small>(opcional)</small><input id="cpNome" maxlength="60" autocomplete="off" placeholder="Ex.: Divisão da conta"></label>
       <label>Texto <small>(opcional)</small><textarea id="cpObs" maxlength="600" rows="2" placeholder="Uma explicação, se quiser"></textarea></label>
       <div class="botoes"><button id="cpCancelar" class="sec">Cancelar</button><button id="cpOk" class="prim">Compartilhar</button></div>
+      <button class="cp-app" id="cpApp" type="button"><svg viewBox="0 0 24 24"><path d="M3 11h8V3H3zm2-6h4v4H5zM3 21h8v-8H3zm2-6h4v4H5zm8-12v8h8V3zm6 6h-4V5h4zm0 10h2v2h-2zm-6-6h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm0-4h2v2h-2zm2 2h2v2h-2z"/></svg>Compartilhar aplicativo</button>
+    </div>
+  </div>
+  <div class="modal centro" id="modalApp" hidden>
+    <div class="caixa app-share" role="dialog" aria-labelledby="apTit">
+      <button class="ci-x" id="apX" type="button" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+      <h3 id="apTit">Compartilhar o <span class="logo-mini"><b>Math</b><i>Touch</i></span></h3>
+      <p class="ap-sub">Aponte a câmera para o código ou envie o link.</p>
+      <img class="ap-qr" src="icons/qr-app.png" alt="QR Code do MathTouch" width="220" height="220">
+      <div class="ap-grade">
+        <button class="ap-b" data-rede="whatsapp" type="button"><span class="ap-ic" style="background:#25D366"><svg viewBox="0 0 24 24"><path fill="#fff" d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3zm0 16.4c-1.4 0-2.8-.4-4-1.1l-.3-.2-2.7.7.7-2.6-.2-.3A7.4 7.4 0 1 1 12 19.4zm4.1-5.5c-.2-.1-1.3-.7-1.5-.7-.2-.1-.4-.1-.5.1l-.7.9c-.1.2-.3.2-.5.1a6 6 0 0 1-3-2.6c-.2-.4.2-.4.7-1.2.1-.2 0-.3 0-.4l-.7-1.6c-.2-.4-.4-.4-.5-.4h-.4a.8.8 0 0 0-.6.3 2.5 2.5 0 0 0-.8 1.9c0 1.1.8 2.2.9 2.3.1.2 1.6 2.4 3.9 3.4 1.4.6 2 .7 2.7.6.4-.1 1.3-.5 1.5-1.1.2-.5.2-1 .1-1.1l-.6-.2z"/></svg></span><span>WhatsApp</span></button>
+        <button class="ap-b" data-rede="teams" type="button"><span class="ap-ic" style="background:#5B5FC7"><svg viewBox="0 0 24 24"><path fill="#fff" d="M5 7h10v2h-4v8H9V9H5z"/><circle cx="18" cy="8" r="2" fill="#fff"/><path fill="#fff" d="M16 11h4v4a2 2 0 0 1-2 2h-2z"/></svg></span><span>Teams</span></button>
+        <button class="ap-b" data-rede="instagram" type="button"><span class="ap-ic" style="background:linear-gradient(45deg,#f9a825,#e1306c 50%,#833ab4)"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16.3" cy="7.7" r="1" fill="#fff"/></svg></span><span>Instagram</span></button>
+        <button class="ap-b" data-rede="facebook" type="button"><span class="ap-ic" style="background:#1877F2"><svg viewBox="0 0 24 24"><path fill="#fff" d="M13.5 21v-7h2.4l.4-2.8h-2.8V9.4c0-.8.2-1.4 1.4-1.4h1.5V5.5a19 19 0 0 0-2.2-.1c-2.2 0-3.7 1.3-3.7 3.8v2h-2.4V14h2.4v7z"/></svg></span><span>Facebook</span></button>
+        <button class="ap-b" data-rede="telegram" type="button"><span class="ap-ic" style="background:#229ED9"><svg viewBox="0 0 24 24"><path fill="#fff" d="M20 5 3.8 11.3c-.9.4-.9 1 0 1.2l4 1.3 1.6 4.8c.2.6.4.8.8.8.3 0 .5-.1.7-.3l2-1.9 4.1 3c.8.4 1.3.2 1.5-.7L21 6.2c.3-1.2-.4-1.6-1-1.2zM9.2 13.4l7.9-5c.4-.2.7-.1.4.2l-6.4 5.9-.3 3z"/></svg></span><span>Telegram</span></button>
+        <button class="ap-b" data-rede="x" type="button"><span class="ap-ic" style="background:#000"><svg viewBox="0 0 24 24"><path fill="#fff" d="M16.8 4h2.7l-5.9 6.8L20.5 20h-5.4l-4.2-5.5L6 20H3.3l6.3-7.2L3 4h5.5l3.8 5zm-.9 14.4h1.5L7.2 5.5H5.6z"/></svg></span><span>X</span></button>
+        <button class="ap-b" data-rede="linkedin" type="button"><span class="ap-ic" style="background:#0A66C2"><svg viewBox="0 0 24 24"><path fill="#fff" d="M6.9 9H4.3v10h2.6zM5.6 4.8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19.7 13c0-2.8-1.5-4.2-3.6-4.2-1.6 0-2.4.9-2.8 1.5V9h-2.6v10h2.6v-5.3c0-1.4.6-2.4 1.8-2.4 1.2 0 1.9.9 1.9 2.4V19h2.7z"/></svg></span><span>LinkedIn</span></button>
+        <button class="ap-b" data-rede="email" type="button"><span class="ap-ic" style="background:#7c6f8c"><svg viewBox="0 0 24 24"><path fill="#fff" d="M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm8 6.5L19 8H5zm-7 3.5h14V9.8l-7 4.4-7-4.4z"/></svg></span><span>E-mail</span></button>
+        <button class="ap-b" data-rede="mais" type="button"><span class="ap-ic" style="background:var(--roxo)"><svg viewBox="0 0 24 24"><path fill="#fff" d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7l-6.7 3.4a3 3 0 1 0 0 3.2L15 17a3 3 0 1 0 3-1z"/></svg></span><span>Mais…</span></button>
+      </div>
+      <div class="ap-link"><span id="apUrl">https://fabiocabel-afk.github.io/calculadora/</span><button class="prim" id="apCopiar" type="button"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>Copiar link</button></div>
     </div>
   </div>
 

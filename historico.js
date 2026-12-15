@@ -151,6 +151,7 @@
   window.addEventListener('popstate', () => {
     if (!$('#modalSalvar').hidden) { fecharSalvar(); return; }
     if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
+    if (!$('#modalApp').hidden) { fecharApp(); return; }
     if (!painel.hidden) fecharPainel();
   });
   $('#abas').addEventListener('click', e => {
@@ -369,7 +370,7 @@
   }
   function abrirCompartilhar() {
     const st = A.state();
-    if (st.empty) { aviso('Escreva uma conta na folha primeiro.'); return; }
+    if (st.empty) { abrirApp(); return; } // folha vazia: o que dá para compartilhar é o próprio aplicativo
     shareDados = { tree: st.tree, expr: st.expr, res: st.ok ? st.res : '' };
     const ab = itemAberto();
     $('#cpNome').value = ab ? ab.name : ''; $('#cpObs').value = ab ? (ab.note || '') : '';
@@ -386,6 +387,55 @@
     fecharCompartilhar();
     await compartilhar(d);
   });
+
+  // ---------------- compartilhar o aplicativo (QR Code, redes, copiar link) ----------------
+  const APP_URL = 'https://fabiocabel-afk.github.io/calculadora/';
+  const APP_TXT = 'MathTouch — a calculadora que entende a conta escrita à mão. Experimente:';
+  function abrirApp() { $('#modalApp').hidden = false; $('#modalApp .app-share').scrollTop = 0; }
+  function fecharApp() { $('#modalApp').hidden = true; }
+  async function copiarLink() {
+    let ok = false;
+    try { await navigator.clipboard.writeText(APP_URL); ok = true; } catch (_) {
+      // navegador sem acesso à área de transferência: seleciona e copia do jeito antigo
+      try { const t = document.createElement('textarea'); t.value = APP_URL; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (_) { ok = false; }
+    }
+    aviso(ok ? 'Link copiado' : 'Não deu para copiar. O link é ' + APP_URL, ok ? 'ok' : 'err');
+    return ok;
+  }
+  const enc = encodeURIComponent;
+  const REDES = {
+    whatsapp: () => 'https://wa.me/?text=' + enc(APP_TXT + ' ' + APP_URL),
+    teams: () => 'https://teams.microsoft.com/share?href=' + enc(APP_URL) + '&msgText=' + enc(APP_TXT),
+    facebook: () => 'https://www.facebook.com/sharer/sharer.php?u=' + enc(APP_URL),
+    telegram: () => 'https://t.me/share/url?url=' + enc(APP_URL) + '&text=' + enc(APP_TXT),
+    x: () => 'https://twitter.com/intent/tweet?url=' + enc(APP_URL) + '&text=' + enc(APP_TXT),
+    linkedin: () => 'https://www.linkedin.com/sharing/share-offsite/?url=' + enc(APP_URL),
+    email: () => 'mailto:?subject=' + enc('MathTouch — calculadora escrita à mão') + '&body=' + enc(APP_TXT + '\n' + APP_URL)
+  };
+  const abrirLink = url => { if (url.startsWith('mailto:')) location.href = url; else window.open(url, '_blank', 'noopener'); };
+  async function compartilharSistema() {
+    if (!navigator.share) return false;
+    try { await navigator.share({ title: 'MathTouch', text: APP_TXT, url: APP_URL }); } catch (e) { /* cancelou */ }
+    return true;
+  }
+  $('#cpApp').addEventListener('click', () => { fecharCompartilhar(); abrirApp(); });
+  $('#apX').addEventListener('click', fecharApp);
+  $('#modalApp').addEventListener('pointerdown', e => { if (e.target.id === 'modalApp') fecharApp(); });
+  $('#apCopiar').addEventListener('click', copiarLink);
+  $('#modalApp .ap-grade').addEventListener('click', async e => {
+    const b = e.target.closest('[data-rede]'); if (!b) return;
+    const r = b.dataset.rede;
+    if (REDES[r]) { abrirLink(REDES[r]()); return; }
+    if (r === 'instagram') {
+      // o Instagram não aceita link pronto pelo navegador: usa o compartilhar do celular (aparece o Instagram)
+      if (await compartilharSistema()) return;
+      if (await copiarLink()) aviso('Link copiado — cole no Instagram', 'ok');
+      abrirLink('https://www.instagram.com/direct/inbox/');
+      return;
+    }
+    if (r === 'mais') { if (!(await compartilharSistema())) copiarLink(); }
+  });
+  window.__calcApp = { REDES, APP_URL, abrirApp };
 
   // ---------------- cálculo salvo aberto na folha (nome no topo) ----------------
   const KEY_ABERTO = 'calcmao.v1.aberto';
