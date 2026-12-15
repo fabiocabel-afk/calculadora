@@ -398,7 +398,9 @@
       try { evals.push(evalItems(part, opts)); }
       catch (e) { return { status: e.kind === 'inc' ? 'inc' : 'err', msg: e.message, roles }; }
     }
-    const exprTxt = evals.map(e => e.txt).join(' = ');
+    let exprTxt = evals.map(e => e.txt).join(' = ');
+    // milhar no texto da conta também (só na parte inteira: nada depois da vírgula)
+    if (OPC.milhar) exprTxt = exprTxt.replace(/(^|[^\d,.])(\d{4,})/g, (m, a, d) => a + d.replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
     const res = { exprTxt, roles };
     if (!hasEq) {
       const v = evals[0].v;
@@ -423,6 +425,7 @@
 
   // ---------- formatação pt-BR ----------
   function clean(n) { if (Math.abs(n) < 1e-13) return 0; const r = parseFloat(n.toPrecision(12)); return Object.is(r, -0) ? 0 : r; }
+  const OPC = { milhar: true };
   function fmt(n) {
     if (!isFinite(n)) return n > 0 ? '∞' : n < 0 ? '−∞' : 'indefinido';
     n = clean(n);
@@ -432,7 +435,11 @@
       const mm = parseFloat(m).toLocaleString('pt-BR', { maximumFractionDigits: 8 });
       return mm + ' × 10' + supTxt(String(parseInt(e, 10)).replace('-', '−'));
     }
-    return n.toLocaleString('pt-BR', { maximumFractionDigits: 10 }).replace('-', '−');
+    if (!OPC.milhar) return n.toLocaleString('pt-BR', { maximumFractionDigits: 10, useGrouping: false }).replace('-', '−');
+    // milhar a partir de 4 algarismos (1.234), igual na folha
+    const [int, dec] = Math.abs(n).toLocaleString('pt-BR', { maximumFractionDigits: 10, useGrouping: false }).split(',');
+    const g = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return (n < 0 ? '−' : '') + g + (dec ? ',' + dec : '');
   }
   // fração aproximada (para mostrar 1/3, 5/8 ...)
   function asFraction(n) {
@@ -458,7 +465,7 @@
     return r;
   }
 
-  const API = { layout, compute, computeItems, fmt, asFraction, solvePoly, parseNumber, refHeight };
+  const API = { layout, compute, computeItems, fmt, asFraction, solvePoly, parseNumber, refHeight, opcoes: OPC };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.MathCore = API;
 })(typeof window !== 'undefined' ? window : globalThis);

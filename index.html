@@ -144,6 +144,12 @@
   .secao svg { width: 16px; height: 16px; fill: var(--muted); }
   .secao small { margin-left: auto; text-transform: none; font-weight: 400; letter-spacing: 0; }
   .dacoes { display: flex; align-items: center; }
+  .menu .chave { margin-left: auto; width: 40px; height: 24px; border-radius: 12px; background: var(--card-border); position: relative; flex: none; transition: background .15s; }
+  .menu .chave::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .15s; }
+  .menu [aria-checked="true"] .chave { background: var(--roxo); }
+  [data-theme="dark"] .menu [aria-checked="true"] .chave { background: var(--accent); }
+  .menu [aria-checked="true"] .chave::after { left: 19px; }
+  .menu .ex { color: var(--muted); font-size: 12px; margin-left: 4px; }
   .estrela { width: 44px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; border-radius: 10px; flex: none; }
   .estrela svg { width: 26px; height: 26px; fill: none; stroke: var(--muted); stroke-width: 1.6; }
   .estrela.on svg { fill: var(--laranja); stroke: var(--laranja); }
@@ -283,6 +289,7 @@
     <button data-m="favoritos" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg><span>Favoritos</span></button>
     <hr>
     <button data-m="tema" role="menuitem"><svg class="moon-i" viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20c4.3 0 8-2.7 9.4-6.6A8 8 0 0 1 12.3 2z"/></svg><svg class="sun-i" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM3.5 4.9l1.4-1.4 2.1 2.1-1.4 1.4zm13.5 13.6 1.4-1.4 2.1 2.1-1.4 1.4zM1 11h3v2H1zm19 0h3v2h-3zM3.5 19.1l2.1-2.1 1.4 1.4-2.1 2.1zM17 5.6l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><span id="temaTxt">Modo escuro</span></button>
+    <button data-m="milhar" role="menuitemcheckbox" aria-checked="true" id="menuMilhar"><svg viewBox="0 0 24 24"><path d="M3 17h2V7H3.5L2 8.2l.9 1.3L3 9.4V17zm5.5 0a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM14 7a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3zm1 7a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0v4zm5-7a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3zm1 7a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0v4z"/></svg><span>Separar milhar <small class="ex">1.000</small></span><i class="chave" aria-hidden="true"></i></button>
   </div>
 
   <section class="painel" id="painel" hidden aria-label="Meus cálculos">

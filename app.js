@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.2.3';
+  const VERSION = '2.3.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -269,7 +269,17 @@
       ctx.roundRect ? ctx.roundRect(g.x - 6, g.y - 6, g.w + 12, g.h + 12, 8) : ctx.rect(g.x - 6, g.y - 6, g.w + 12, g.h + 12); ctx.fill(); ctx.restore();
       drawSymbol(g, now + 1e6, '#E53935');
     }
-    if (kbOpen && L.caret && caretOn) {
+    if (L.seps) { ctx.save(); ctx.fillStyle = css('--ink') || '#2a2233'; ctx.globalAlpha = 0.75; L.seps.forEach(d => { ctx.beginPath(); ctx.arc(d.x, d.y, Math.max(1.4, d.r), 0, Math.PI * 2); ctx.fill(); }); ctx.restore(); }
+    // seleção (modo teclado): faixa por trás dos números escolhidos; com seleção, o cursor some
+    const sb = selBox();
+    if (sb) {
+      ctx.save(); ctx.fillStyle = css('--accent'); ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sb.x - 3, sb.y - 4, sb.w + 6, sb.h + 8, 6) : ctx.rect(sb.x - 3, sb.y - 4, sb.w + 6, sb.h + 8); ctx.fill();
+      ctx.globalAlpha = 0.9; ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5 / Z; ctx.lineCap = 'round';
+      [[sb.x - 3, sb.y - 4, sb.y + sb.h + 4], [sb.x + sb.w + 3, sb.y - 4, sb.y + sb.h + 4]].forEach(([x, a, b]) => { ctx.beginPath(); ctx.moveTo(x, a); ctx.lineTo(x, b); ctx.stroke(); });
+      ctx.restore();
+    }
+    if (kbOpen && L.caret && caretOn && !sb) {
       ctx.save(); ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(L.caret.x, L.caret.top); ctx.lineTo(L.caret.x, L.caret.bot); ctx.stroke(); ctx.restore();
     }
@@ -341,13 +351,14 @@
     touches.set(e.pointerId, scr(e));
     if (touches.size >= 2) {
       // segundo dedo: descarta o traço que tinha começado e vira gesto
-      cancelLongPress(); drag = null;
+      cancelLongPress(); drag = null; kbSel = null;
       current = null; activePointer = null; gestureLock = true;
       if (touches.size === 2) startGesture();
       draw(); return;
     }
     if (gestureLock) return;
     activePointer = e.pointerId;
+    if (kbOpen) { kbDown(e); return; } // com o teclado aberto o dedo não escreve: aponta e seleciona
     document.body.classList.add('drawing');
     clearTimeout(timer); clearTimeout(settleTimer);
     current = [ptOf(e)]; current._t0 = performance.now();
@@ -366,6 +377,7 @@
       viewX = gesture.anchor.x - mid.x / Z; viewY = gesture.anchor.y - mid.y / Z;
       clampView(); draw(); return;
     }
+    if (kbSel && e.pointerId === activePointer) { e.preventDefault(); kbMove(e); return; }
     if (drag && e.pointerId === activePointer) { e.preventDefault(); const p = ptOf(e); drag.x = p.x; drag.y = p.y; draw(); return; }
     if (lp && Math.hypot(e.clientX - lp.sx, e.clientY - lp.sy) > 10) cancelLongPress();
     if (e.pointerId !== activePointer || !current) return;
@@ -390,6 +402,7 @@
     }
     if (e.pointerId !== activePointer) return;
     activePointer = null;
+    if (kbSel) { kbUp(e); return; }
     cancelLongPress();
     if (drag) { finishDrag(); return; }
     // segurou parado (sem desenhar nada): não é um ponto, a pessoa queria selecionar
@@ -408,6 +421,102 @@
   }
   cv.addEventListener('pointerup', endStroke);
   cv.addEventListener('pointercancel', endStroke);
+
+  // ---------------- modo teclado: apontar e selecionar ----------------
+  // tocar põe o cursor ali; arrastar seleciona (como selecionar texto, sem copiar/colar);
+  // o que for digitado substitui a seleção; dois toques seguidos num número selecionam o número inteiro
+  let sel = null, kbSel = null, ultToque = null;
+  function todasLinhas() { const out = []; const w = r => { out.push(r); r.items.forEach(it => CalcEditor.rowsOf(it).forEach(w)); }; w(editor.root); return out; }
+  // posição de cursor mais perto do ponto (linha + índice)
+  function posAt(p) {
+    let best = null;
+    for (const row of todasLinhas()) {
+      const rb = row._box; if (!rb) continue;
+      const dy = Math.max(rb.y - p.y, 0, p.y - (rb.y + rb.h));
+      const xs = [];
+      if (!row.items.length) xs.push({ idx: 0, x: rb.x + rb.w / 2 });
+      else {
+        row.items.forEach((it, i) => { if (it._box) xs.push({ idx: i, x: it._box.x }); });
+        const u = row.items[row.items.length - 1]; if (u._box) xs.push({ idx: row.items.length, x: u._box.x + u._box.w });
+      }
+      for (const c of xs) {
+        // linha "por dentro" (numerador, expoente…) ganha um pouco de preferência quando o dedo está sobre ela
+        const d = Math.abs(c.x - p.x) + 2.2 * dy + (dy === 0 ? 0 : 6 / Z);
+        if (!best || d < best.d) best = { row, idx: c.idx, d };
+      }
+    }
+    return best || { row: editor.root, idx: editor.root.items.length };
+  }
+  // caminho da posição até a linha principal: em cada nível, o intervalo que ela ocupa
+  function cadeia(pos) {
+    const out = [{ row: pos.row, lo: pos.idx, hi: pos.idx }];
+    let r = pos.row;
+    for (let i = 0; i < 50 && r.parent; i++) { const n = r.parent, pr = n.parentRow; const k = pr.items.indexOf(n); out.push({ row: pr, lo: k, hi: k + 1 }); r = pr; }
+    return out;
+  }
+  function selecaoEntre(A, B) {
+    const ca = cadeia(A), cb = cadeia(B);
+    for (const ea of ca) {
+      const eb = cb.find(x => x.row === ea.row);
+      if (eb) { const a = Math.min(ea.lo, eb.lo), b = Math.max(ea.hi, eb.hi); return a < b ? { row: ea.row, a, b } : null; }
+    }
+    return null;
+  }
+  function selBox() {
+    if (!sel || !kbOpen) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = sel.a; i < sel.b; i++) {
+      const b = sel.row.items[i] && sel.row.items[i]._box; if (!b) continue;
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    }
+    return isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+  function numeroEm(pos) { // o número inteiro (algarismos e vírgula) em volta da posição
+    const its = pos.row.items, eh = it => it && it.t === 'ch' && /[0-9,.]/.test(it.c);
+    let a = pos.idx, b = pos.idx;
+    if (!eh(its[a]) && eh(its[a - 1])) { a--; b--; }
+    if (!eh(its[a])) return null;
+    while (a > 0 && eh(its[a - 1])) a--;
+    while (b < its.length && eh(its[b])) b++;
+    return { row: pos.row, a, b };
+  }
+  function kbDown(e) {
+    const p = ptOf(e), pos = posAt(p), agora = performance.now(), sp = scr(e);
+    kbSel = { anchor: pos, sx: sp.x, sy: sp.y, moved: false };
+    // dois toques no mesmo lugar: seleciona o número todo
+    if (ultToque && agora - ultToque.t < 350 && Math.hypot(sp.x - ultToque.x, sp.y - ultToque.y) < 24) {
+      const nm = numeroEm(pos);
+      if (nm) { sel = nm; editor.setCursorIn(nm.row, nm.b); kbSel.duplo = true; ultToque = null; caretOn = true; relayout(); draw(); return; }
+    }
+    sel = null;
+    editor.setCursorIn(pos.row, pos.idx);
+    caretOn = true; relayout(); draw();
+  }
+  function kbMove(e) {
+    const sp = scr(e);
+    if (!kbSel.moved && Math.hypot(sp.x - kbSel.sx, sp.y - kbSel.sy) < 8) return;
+    kbSel.moved = true;
+    const pos = posAt(ptOf(e));
+    const ns = selecaoEntre(kbSel.anchor, pos);
+    sel = ns;
+    if (ns) editor.setCursorIn(ns.row, pos.idx >= kbSel.anchor.idx || pos.row !== kbSel.anchor.row ? ns.b : ns.a);
+    else editor.setCursorIn(pos.row, pos.idx);
+    // não mexe no layout durante o arraste (o cursor muda de linha e a conta "pularia")
+    draw();
+  }
+  function kbUp(e) {
+    const k = kbSel; kbSel = null;
+    if (!k.moved && !k.duplo) { const sp = scr(e); ultToque = { t: performance.now(), x: sp.x, y: sp.y }; }
+    relayout(); draw();
+  }
+  // apaga o que está selecionado; devolve true se havia seleção
+  function apagarSelecao() {
+    if (!sel) return false;
+    const { row, a, b } = sel; sel = null;
+    row.items.splice(a, b - a);
+    editor.setCursorIn(row, a);
+    return true;
+  }
 
   // ---------------- agrupamento dos traços ----------------
   function strokesClose(a, b, pad) {
@@ -1024,17 +1133,22 @@
   function pressKey(k) {
     if (pending.length) { clearTimeout(timer); processPending(); }
     forEachNode(editor.root, n => { delete n._float; });
-    if (k === 'clear') { clearAll(); return; }
+    if (k === 'clear') { sel = null; clearAll(); return; }
     if (k === 'close') { setKeyboard(false); return; }
+    if (sel && (k === 'left' || k === 'right')) { editor.setCursorIn(sel.row, k === 'left' ? sel.a : sel.b); sel = null; caretOn = true; afterChange(true); return; }
     snapshot();
-    editor.key(k);
+    if (sel) {
+      // o que foi digitado entra no lugar do que estava selecionado
+      apagarSelecao();
+      if (k !== 'back') editor.key(k);
+    } else editor.key(k);
     recent = null;
     if (!['pow', 'sq'].includes(k)) editor.cleanup();
     caretOn = true;
     afterChange(true);
   }
   function setKeyboard(open) {
-    kbOpen = open;
+    kbOpen = open; sel = null; kbSel = null;
     document.body.classList.toggle('kb-open', open);
     resize();
     $('#kbBtn').setAttribute('aria-pressed', open ? 'true' : 'false');
@@ -1042,6 +1156,17 @@
     afterChange(true);
   }
   setInterval(() => { if (kbOpen) { caretOn = !caretOn; draw(); } }, 530);
+
+  // ---------------- separar milhar (menu) ----------------
+  const KEY_MILHAR = 'calcmao.v1.milhar';
+  function setMilhar(on) {
+    CalcEditor.opcoes.milhar = !!on; MathCore.opcoes.milhar = !!on;
+    try { localStorage.setItem(KEY_MILHAR, on ? '1' : '0'); } catch (_) { /* ok */ }
+    const b = document.getElementById('menuMilhar'); if (b) b.setAttribute('aria-checked', on ? 'true' : 'false');
+    relayout(); recompute(); draw();
+  }
+  try { const v = localStorage.getItem(KEY_MILHAR); CalcEditor.opcoes.milhar = MathCore.opcoes.milhar = v !== '0'; } catch (_) { /* padrão: ligado */ }
+  { const b = document.getElementById('menuMilhar'); if (b) b.setAttribute('aria-checked', CalcEditor.opcoes.milhar ? 'true' : 'false'); }
 
   // ---------------- ações ----------------
   function clearAll() {
@@ -1054,6 +1179,7 @@
   }
   function undo() {
     if (!undoStack.length) return;
+    sel = null;
     const prev = JSON.parse(undoStack.pop());
     pending = []; clearTimeout(timer); recent = null;
     editor.load(prev);
@@ -1154,6 +1280,7 @@
       const r2 = MathCore.computeItems(ed.items());
       roles = new Map(); if (r2.roles) r2.roles.forEach((v, sym) => { if (sym && sym.node) roles.set(sym.node, v); });
       Lx.symbols.forEach(sy => drawSymbol(sy, 1e15, '#2a2233'));
+      if (Lx.seps) { g.fillStyle = '#2a2233'; Lx.seps.forEach(d => { g.beginPath(); g.arc(d.x, d.y, Math.max(2, d.r), 0, Math.PI * 2); g.fill(); }); }
     } finally { ctx = old.ctx; S = old.S; roles = old.roles; }
     let y = cy0 + mathH;
     if (capH) {
@@ -1234,6 +1361,7 @@
     },
     loadTree(tree) {
       if (pending.length) { clearTimeout(timer); pending = []; }
+      sel = null;
       snapshot(); recent = null;
       editor.load(tree); editor.cleanup();
       Z = 1; viewY = 0; viewX = 0;
@@ -1245,13 +1373,16 @@
       const el = $('#cTitulo'); if (!el) return;
       el.hidden = !nome; el.querySelector('span').textContent = nome || '';
     },
-    setTheme, isDark: () => document.documentElement.dataset.theme === 'dark'
+    setTheme, isDark: () => document.documentElement.dataset.theme === 'dark',
+    setMilhar, milhar: () => CalcEditor.opcoes.milhar
   };
 
   // gancho para testes automatizados
   window.__calc = {
     get symbols() { return L.symbols; },
     get layout() { return L; },
+    get sel() { return sel ? { a: sel.a, b: sel.b, raiz: sel.row === editor.root } : null; },
+    get kbOpen() { return kbOpen; },
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
     get dragging() { return drag ? drag.node.c : null; },

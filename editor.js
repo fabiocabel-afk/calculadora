@@ -48,6 +48,8 @@
     });
   }
 
+  // opções de exibição (valem para todas as folhas)
+  const OPC = { milhar: true };
   function Editor() { this.reset(); }
   Editor.prototype = {
     reset() { this.root = newRow(null); this.cur = { row: this.root, idx: 0 }; },
@@ -187,9 +189,22 @@
       // (numerador/denominador não ganham: ficam centralizados no traço)
       const extra = (this.cur.row === row && row !== this.root && row.items.length && !(row.parent && row.parent.t === 'frac')) ? 0.55 * s : 0;
       if (!row.items.length) return { w: 0.62 * s, asc: 0.72 * s, desc: 0, parts, empty: true, s, extra: 0 };
+      // separador de milhar (só na tela): depois de quais algarismos da parte inteira vai um pontinho
+      const sepDepois = new Set();
+      if (OPC.milhar) {
+        let i = 0; const its = row.items;
+        while (i < its.length) {
+          if (!(its[i].t === 'ch' && DIG.includes(its[i].c))) { i++; continue; }
+          let j = i; while (j < its.length && its[j].t === 'ch' && DIG.includes(its[j].c)) j++;
+          const depoisDeVirgula = i > 0 && its[i - 1].t === 'ch' && (its[i - 1].c === ',' || its[i - 1].c === '.');
+          const n = j - i;
+          if (!depoisDeVirgula && n >= 4) for (let k = i; k < j - 1; k++) if ((j - 1 - k) % 3 === 0) sepDepois.add(its[k]);
+          i = j;
+        }
+      }
       for (const it of row.items) {
         let m;
-        if (it.t === 'ch') { const cm = this.chMetrics(it.c, s); m = { w: cm.w, asc: cm.asc, desc: cm.desc, padL: cm.gap, padR: cm.gap }; }
+        if (it.t === 'ch') { const cm = this.chMetrics(it.c, s); m = { w: cm.w, asc: cm.asc, desc: cm.desc, padL: cm.gap, padR: cm.gap }; if (sepDepois.has(it)) { m.padR += 0.14 * s; m.sep = true; } }
         else if (it.t === 'frac') {
           const ss = Math.max(14, s * 0.82);
           const n = this.measureRow(it.num, ss), d = this.measureRow(it.den, ss);
@@ -252,7 +267,10 @@
         cx += m.padL;
         const it = m.it;
         it._box = { x: cx, y: base - m.asc, w: m.w, h: m.asc + m.desc, s, base };
-        if (it.t === 'ch') this.emitChar(it, cx, base, s, m, out);
+        if (it.t === 'ch') {
+          this.emitChar(it, cx, base, s, m, out);
+          if (m.sep) (out.seps = out.seps || []).push({ x: cx + m.w + m.padR / 2 - 0.035 * s, y: base - 0.07 * s, r: 0.035 * s });
+        }
         else if (it.t === 'frac') {
           const barY = base - m.axis;
           out.symbols.push({ cls: '-', x: cx, y: barY - 1, w: m.w, h: 2, node: it, bar: true });
@@ -286,7 +304,7 @@
     }
   };
 
-  const API = { Editor, newRow, link, rowsOf, toItems, serialize, deserialize };
+  const API = { Editor, newRow, link, rowsOf, toItems, serialize, deserialize, opcoes: OPC };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.CalcEditor = API;
 })(typeof window !== 'undefined' ? window : globalThis);

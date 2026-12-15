@@ -88,8 +88,9 @@
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) menuAbrir(false); }, true);
   menu.addEventListener('click', e => {
     const b = e.target.closest('button[data-m]'); if (!b) return;
-    menuAbrir(false);
     const m = b.dataset.m;
+    if (m === 'milhar') { A.setMilhar(!A.milhar()); return; } // chave: o menu fica aberto para ver a mudança
+    menuAbrir(false);
     if (m === 'tema') A.setTheme(!A.isDark());
     else if (m === 'salvar') abrirSalvar();
     else if (m === 'compartilhar') abrirCompartilhar();
