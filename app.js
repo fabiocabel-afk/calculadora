@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.4.0';
+  const VERSION = '2.4.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -1230,6 +1230,17 @@
     afterChange(true);
   }
   setInterval(() => { if (kbOpen) { caretOn = !caretOn; draw(); } }, 530);
+
+  // ---------------- ajuda (ⓘ da mensagem inicial) ----------------
+  {
+    const m = $('#modalAjuda');
+    const abrir = () => { m.hidden = false; const c = m.querySelector('.ajuda'); c.scrollTop = 0; $('#ajX').focus({ preventScroll: true }); };
+    const fechar = () => { m.hidden = true; };
+    $('#hintInfo').addEventListener('click', abrir);
+    $('#ajX').addEventListener('click', fechar); $('#ajOk').addEventListener('click', fechar);
+    m.addEventListener('click', e => { if (e.target === m) fechar(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden) fechar(); });
+  }
 
   // ---------------- separar milhar (menu) ----------------
   const KEY_MILHAR = 'calcmao.v1.milhar';
