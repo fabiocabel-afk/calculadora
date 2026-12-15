@@ -1,4 +1,4 @@
-/* Calc à Mão — menu, histórico (recentes), cálculos salvos, favoritos e compartilhar */
+/* MathTouch — menu, histórico (recentes), cálculos salvos, favoritos e compartilhar */
 (function () {
   'use strict';
   const KEY = 'calcmao.v1.calculos';
@@ -241,7 +241,7 @@
     const blob = await new Promise(r => cnv.toBlob(r, 'image/png'));
     const nomeArq = (titulo || 'calculo').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || 'calculo';
     const file = new File([blob], nomeArq + '.png', { type: 'image/png' });
-    const texto = [titulo, (x.expr + ' ' + (x.res || '')).trim(), nota, '— Calc à Mão'].filter(Boolean).join('\n\n');
+    const texto = [titulo, (x.expr + ' ' + (x.res || '')).trim(), nota, '— MathTouch'].filter(Boolean).join('\n\n');
     const dados = { files: [file], text: texto }; if (titulo) dados.title = titulo;
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share(dados); return true; }

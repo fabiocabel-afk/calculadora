@@ -1,4 +1,4 @@
-/* Calc à Mão — reconhecedor de escrita à mão (offline)
+/* MathTouch — reconhecedor de escrita à mão (offline)
  * Combina regras geométricas (traços retos, parênteses, raiz, sinais compostos)
  * com o reconhecedor $P (nuvem de pontos) usando modelos sintéticos com variações.
  */

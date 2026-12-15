@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Calc à Mão</title>
+<title>MathTouch</title>
 <meta name="theme-color" content="#642A90">
 <meta name="description" content="Calculadora que entende a conta escrita à mão">
 <link rel="manifest" href="manifest.webmanifest">
@@ -33,7 +33,11 @@
   [data-theme="dark"] .top { background: #2a1840; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: .2px; }
   .brand svg { width: 30px; height: 30px; }
-  .brand small { font-weight: 400; opacity: .65; font-size: 11px; margin-left: 2px; }
+  .brand small { font-weight: 400; opacity: .65; font-size: 11px; margin-left: -4px; align-self: flex-end; margin-bottom: 4px; }
+  /* nome no estilo do AnatoMotion: letra grossa, duas cores */
+  .logo { font-weight: 800; font-size: 22px; letter-spacing: -.4px; line-height: 1; }
+  .logo .l1 { color: #fff; }
+  .logo .l2 { color: var(--verde); }
   .actions { display: flex; gap: 6px; }
   .ibtn { width: 40px; height: 40px; border-radius: 12px; border: 0; background: rgba(255,255,255,.14); color: #fff; display: grid; place-items: center; cursor: pointer; }
   .ibtn:active { background: rgba(255,255,255,.28); }
@@ -225,7 +229,7 @@
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#fff" fill-opacity=".16"/><path d="M12 36l5-3 6 14 9-30h20" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M36 44h16" stroke="#99CC33" stroke-width="5" stroke-linecap="round"/></svg>
-      <span>Calc à Mão <small id="ver"></small></span>
+      <span class="logo" aria-label="MathTouch"><span class="l1">Math</span><span class="l2">Touch</span></span><small id="ver"></small>
     </div>
     <div class="actions">
       <button class="ibtn" id="undoBtn" title="Desfazer" aria-label="Desfazer"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0 1 12.5 10.5c3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></button>

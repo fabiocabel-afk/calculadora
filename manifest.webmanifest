@@ -1,6 +1,6 @@
 {
-  "name": "Calc à Mão",
-  "short_name": "Calc à Mão",
+  "name": "MathTouch",
+  "short_name": "MathTouch",
   "description": "Calculadora que entende a conta escrita à mão: frações, raízes, potências, porcentagem e equações.",
   "lang": "pt-BR",
   "start_url": "./",

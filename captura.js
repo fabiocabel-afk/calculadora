@@ -1,4 +1,4 @@
-/* Calc à Mão — Capturar conta pela câmera (ou foto da galeria)
+/* MathTouch — Capturar conta pela câmera (ou foto da galeria)
  * 1) câmera  →  2) ajuste: quadrilátero de 8 pontas (cantos livres, meios retos) e borracha
  * 3) confere o que foi lido  →  coloca na folha (dá para desfazer)
  */

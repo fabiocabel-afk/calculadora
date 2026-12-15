@@ -1,4 +1,4 @@
-/* Calc à Mão — leitura 2D (frações, raízes, potências) e motor de cálculo */
+/* MathTouch — leitura 2D (frações, raízes, potências) e motor de cálculo */
 (function (root) {
   'use strict';
 

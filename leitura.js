@@ -1,4 +1,4 @@
-/* Calc à Mão — leitura de conta por foto (câmera/galeria), tudo no aparelho, sem internet.
+/* MathTouch — leitura de conta por foto (câmera/galeria), tudo no aparelho, sem internet.
  * Etapas: tons de cinza → limiar adaptativo (Sauvola) → remove linhas do caderno e sujeira →
  * componentes conectados → junta pedaços do mesmo símbolo (=, ÷, %, :) → classifica
  * (formas simples por geometria; números e sinais pela mesma rede neural da escrita, usando o

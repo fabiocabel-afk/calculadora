@@ -1,11 +1,11 @@
-/* Calc à Mão — aplicação
+/* MathTouch — aplicação
  * A conta é uma árvore (editor.js). Cada símbolo escrito à mão é reconhecido e INSERIDO
  * na árvore no lugar certo (linha principal, numerador, denominador, raiz, expoente);
  * a folha é então redesenhada toda alinhada, sempre com espaço livre à direita.
  */
 (function () {
   'use strict';
-  const VERSION = '2.2.0';
+  const VERSION = '2.2.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -1131,7 +1131,8 @@
     c.width = W0; c.height = H0;
     g.fillStyle = '#f4eff8'; g.fillRect(0, 0, W0, H0);
     g.fillStyle = '#642A90'; g.fillRect(0, 0, W0, headH);
-    g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '600 34px ' + FONT; g.fillText('Calc à Mão', pad, 78);
+    g.font = '800 40px ' + FONT; g.fillStyle = '#fff'; g.fillText('Math', pad, 80);
+    const wMath = g.measureText('Math').width; g.fillStyle = '#99CC33'; g.fillText('Touch', pad + wMath, 80);
     g.fillStyle = '#99CC33'; g.fillRect(pad, 98, 70, 8);
     g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; titleLines.forEach((l, i) => g.fillText(l, pad, 178 + i * 66));
     // cartão branco

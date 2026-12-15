@@ -1,4 +1,4 @@
-/* Calc à Mão — documento da conta (árvore), cursor e diagramação na folha
+/* MathTouch — documento da conta (árvore), cursor e diagramação na folha
  * A árvore é a "fonte da verdade": a escrita à mão e o teclado alteram a árvore,
  * e a folha é sempre redesenhada a partir dela (tudo alinhado na mesma linha).
  */

@@ -1,4 +1,4 @@
-/* Calc à Mão — convite para instalar o aplicativo (mesma mecânica da Bíblia PWA)
+/* MathTouch — convite para instalar o aplicativo (mesma mecânica da Bíblia PWA)
  *  • cartão na abertura com "Instalar" e um X que pergunta: "Instalar mais tarde" ou "Não ver mais";
  *  • no menu, "Instalar aplicativo" fica SEMPRE disponível enquanto o app não estiver instalado;
  *  • se o navegador oferece a instalação nativa, ela é disparada na hora;
