@@ -150,8 +150,8 @@
   });
   window.addEventListener('popstate', () => {
     if (!$('#modalSalvar').hidden) { fecharSalvar(); return; }
-    if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
     if (!$('#modalApp').hidden) { fecharApp(); return; }
+    if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
     if (!painel.hidden) fecharPainel();
   });
   $('#abas').addEventListener('click', e => {
@@ -368,14 +368,17 @@
     if (!shareDados) return;
     try { $('#cpPrev').src = A.renderImage(shareDados.tree, { title: $('#cpNome').value, note: $('#cpObs').value, res: shareDados.res, date: dataTxt(new Date().toISOString()) }).toDataURL('image/png'); } catch (_) { /* ok */ }
   }
+  // primeira camada: compartilhar a conta da folha; lá embaixo, "Compartilhar aplicativo" abre a segunda
   function abrirCompartilhar() {
-    const st = A.state();
-    if (st.empty) { abrirApp(); return; } // folha vazia: o que dá para compartilhar é o próprio aplicativo
-    shareDados = { tree: st.tree, expr: st.expr, res: st.ok ? st.res : '' };
+    const st = A.state(), vazia = st.empty;
+    shareDados = vazia ? null : { tree: st.tree, expr: st.expr, res: st.ok ? st.res : '' };
     const ab = itemAberto();
     $('#cpNome').value = ab ? ab.name : ''; $('#cpObs').value = ab ? (ab.note || '') : '';
+    // folha vazia: a janela abre igual, mas sem conta para mostrar (só dá para compartilhar o app)
+    $('#cpVazio').hidden = !vazia; $('#cpPrev').hidden = vazia;
+    $('#cpCampos').hidden = vazia; $('#cpOk').disabled = vazia;
     $('#modalShare').hidden = false;
-    atualizarPrevia();
+    if (!vazia) atualizarPrevia();
   }
   function fecharCompartilhar() { $('#modalShare').hidden = true; shareDados = null; }
   ['#cpNome', '#cpObs'].forEach(sel => $(sel).addEventListener('input', () => { clearTimeout(tPrev); tPrev = setTimeout(atualizarPrevia, 250); }));
@@ -391,8 +394,12 @@
   // ---------------- compartilhar o aplicativo (QR Code, redes, copiar link) ----------------
   const APP_URL = 'https://fabiocabel-afk.github.io/calculadora/';
   const APP_TXT = 'MathTouch — a calculadora que entende a conta escrita à mão. Experimente:';
+  let appDoShare = false; // aberto a partir do Compartilhar: ao fechar, volta para ele
   function abrirApp() { $('#modalApp').hidden = false; $('#modalApp .app-share').scrollTop = 0; }
-  function fecharApp() { $('#modalApp').hidden = true; }
+  function fecharApp() {
+    $('#modalApp').hidden = true;
+    if (appDoShare) { appDoShare = false; $('#modalShare').hidden = false; }
+  }
   async function copiarLink() {
     let ok = false;
     try { await navigator.clipboard.writeText(APP_URL); ok = true; } catch (_) {
@@ -418,7 +425,8 @@
     try { await navigator.share({ title: 'MathTouch', text: APP_TXT, url: APP_URL }); } catch (e) { /* cancelou */ }
     return true;
   }
-  $('#cpApp').addEventListener('click', () => { fecharCompartilhar(); abrirApp(); });
+  // a primeira camada só se esconde (o que foi digitado nela continua lá ao voltar)
+  $('#cpApp').addEventListener('click', () => { $('#modalShare').hidden = true; appDoShare = true; abrirApp(); });
   $('#apX').addEventListener('click', fecharApp);
   $('#modalApp').addEventListener('pointerdown', e => { if (e.target.id === 'modalApp') fecharApp(); });
   $('#apCopiar').addEventListener('click', copiarLink);
