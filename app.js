@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.5.1';
+  const VERSION = '2.6.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -1166,7 +1166,10 @@
     else if (r.status === 'nosol') { res = 'Sem solução'; st = 'false'; sub = 'nenhum x deixa os lados iguais'; }
     else if (r.status === 'eq') {
       const s = r.sol;
-      if (s.kind === 'lin') { res = 'x = ' + F(s.roots[0]); const fr = MathCore.asFraction(s.roots[0]); sub = '1º grau' + (fr ? ' · x = ' + fr : ''); }
+      if (s.kind === 'lin') {
+        res = 'x = ' + F(s.roots[0]); const fr = MathCore.asFraction(s.roots[0]);
+        sub = (r.racional ? 'x no denominador' + (s.excl ? ' · a outra resposta zera o denominador' : '') : '1º grau') + (fr ? ' · x = ' + fr : '');
+      }
       else if (s.kind === 'quad') {
         const d = '2º grau · Δ = ' + F(s.delta);
         if (s.roots.length === 2) { res = 'x′ = ' + F(s.roots[0]) + '   x″ = ' + F(s.roots[1]); sub = d; }

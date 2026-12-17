@@ -153,6 +153,20 @@
     scale(a, k) { return a.map(v => v * k); }
   };
 
+  // ---------- frações com x: valor = v / d (d só existe quando há x no denominador) ----------
+  const Dn = o => o.d || [1];
+  const cst = o => P.isConst(o.v) && !o.d;
+  function rac(v, d, base) {
+    // tira o x que está em cima e embaixo ao mesmo tempo (x·2 / x·5 → 2/5); denominador número → divide
+    v = P.trim(v); d = P.trim(d);
+    while (v.length > 1 && d.length > 1 && Math.abs(v[0]) < 1e-12 && Math.abs(d[0]) < 1e-12) { v = v.slice(1); d = d.slice(1); }
+    const o = Object.assign({}, base || {});
+    if (P.isConst(d)) { if (Math.abs(d[0]) < 1e-300) throw new CalcError('divisão por zero'); o.v = P.scale(v, 1 / d[0]); delete o.d; }
+    else { o.v = v; o.d = d; }
+    return o;
+  }
+  const evalP = (p, x) => p.reduceRight((a, c) => a * x + c, 0);
+
   class CalcError extends Error { constructor(msg, kind) { super(msg); this.kind = kind || 'erro'; } }
 
   function Parser(toks, opts) { this.t = toks; this.i = 0; this.opts = opts; }
@@ -169,11 +183,14 @@
         if (!this.peek()) throw new CalcError('incompleta', 'inc');
         const r = this.term();
         if (r.pct) {
-          if (!P.isConst(r.v)) throw new CalcError('percentual com x');
+          if (!cst(r)) throw new CalcError('percentual com x');
           const f = tk.t === '+' ? 1 + r.v[0] / 100 : 1 - r.v[0] / 100;
-          v = { v: P.scale(v.v, f), txt: v.txt + (tk.t === '+' ? ' + ' : ' − ') + r.txt };
-        } else {
+          v = { v: P.scale(v.v, f), d: v.d, txt: v.txt + (tk.t === '+' ? ' + ' : ' − ') + r.txt };
+        } else if (!v.d && !r.d) {
           v = { v: tk.t === '+' ? P.add(v.v, r.v) : P.sub(v.v, r.v), txt: v.txt + (tk.t === '+' ? ' + ' : ' − ') + r.txt };
+        } else {
+          const a = P.mul(v.v, Dn(r)), b = P.mul(r.v, Dn(v));
+          v = rac(tk.t === '+' ? P.add(a, b) : P.sub(a, b), P.mul(Dn(v), Dn(r)), { txt: v.txt + (tk.t === '+' ? ' + ' : ' − ') + r.txt });
         }
       }
     },
@@ -189,12 +206,19 @@
         if (!this.peek()) throw new CalcError('incompleta', 'inc');
         const r = this.unary();
         const rv = r.pct ? P.scale(r.v, 1 / 100) : r.v;
+        const lv = v.pct ? P.scale(v.v, 1 / 100) : v.v;
         if (op === '/') {
-          if (!P.isConst(rv)) throw new CalcError('x no denominador não é suportado');
-          if (Math.abs(rv[0]) < 1e-300) throw new CalcError('divisão por zero');
-          v = { v: P.scale(v.pct ? P.scale(v.v, 1 / 100) : v.v, 1 / rv[0]), txt: v.txt + ' ÷ ' + r.txt };
+          if (cst(r)) {
+            if (Math.abs(rv[0]) < 1e-300) throw new CalcError('divisão por zero');
+            v = { v: P.scale(lv, 1 / rv[0]), d: v.d, txt: v.txt + ' ÷ ' + r.txt };
+          } else {
+            // x no denominador: guarda o que não pode dar zero
+            this.opts.dens.push(rv);
+            v = rac(P.mul(lv, Dn(r)), P.mul(Dn(v), rv), { txt: v.txt + ' ÷ ' + r.txt });
+          }
         } else {
-          v = { v: P.mul(v.pct ? P.scale(v.v, 1 / 100) : v.v, rv), txt: v.txt + (op === '*' ? ' × ' : (needsDot(v.txt, r.txt) ? '·' : '')) + r.txt };
+          const txt = v.txt + (op === '*' ? ' × ' : (needsDot(v.txt, r.txt) ? '·' : '')) + r.txt;
+          v = (v.d || r.d) ? rac(P.mul(lv, rv), P.mul(Dn(v), Dn(r)), { txt }) : { v: P.mul(lv, rv), txt };
         }
       }
     },
@@ -204,7 +228,7 @@
         this.next();
         if (!this.peek()) throw new CalcError('incompleta', 'inc');
         const r = this.unary();
-        return tk.t === '-' ? { v: P.neg(r.v), pct: r.pct, txt: '−' + r.txt } : r;
+        return tk.t === '-' ? { v: P.neg(r.v), d: r.d, pct: r.pct, txt: '−' + r.txt } : r;
       }
       return this.power();
     },
@@ -214,13 +238,13 @@
         const tk = this.next();
         const e = evalItems(tk.body, this.opts.sub());
         b = powV(b, e);
-        while (this.peek() && this.peek().t === '%') { this.next(); b = { v: b.v, pct: true, txt: b.txt + '%' }; }
+        while (this.peek() && this.peek().t === '%') { this.next(); b = { v: b.v, d: b.d, pct: true, txt: b.txt + '%' }; }
       }
       return b;
     },
     postfix() {
       let v = this.primary();
-      while (this.peek() && this.peek().t === '%') { this.next(); v = { v: v.v, pct: true, txt: v.txt + '%' }; }
+      while (this.peek() && this.peek().t === '%') { this.next(); v = { v: v.v, d: v.d, pct: true, txt: v.txt + '%' }; }
       return v;
     },
     primary() {
@@ -239,23 +263,28 @@
       if (tk.t === '(') {
         const v = this.expr();
         const c = this.next();
-        if (!c) return { v: v.v, txt: '(' + v.txt }; // parêntese não fechado: tolera
+        const pv = v.pct ? P.scale(v.v, 1 / 100) : v.v;
+        if (!c) return { v: pv, d: v.d, txt: '(' + v.txt }; // parêntese não fechado: tolera
         if (c.t !== ')') throw new CalcError('parênteses');
-        return { v: v.v, txt: '(' + v.txt + ')' };
+        return { v: pv, d: v.d, txt: '(' + v.txt + ')' };
       }
       if (tk.t === 'frac') {
         const n = evalItems(tk.num, this.opts.sub()), d = evalItems(tk.den, this.opts.sub());
-        if (!P.isConst(d.v)) throw new CalcError('x no denominador não é suportado');
-        if (Math.abs(d.v[0]) < 1e-300) throw new CalcError('divisão por zero');
-        return { v: P.scale(n.v, 1 / d.v[0]), txt: wrap(n.txt) + '/' + wrap(d.txt) };
+        const txt = wrap(n.txt) + '/' + wrap(d.txt);
+        if (cst(d)) {
+          if (Math.abs(d.v[0]) < 1e-300) throw new CalcError('divisão por zero');
+          return { v: P.scale(n.v, 1 / d.v[0]), d: n.d, txt };
+        }
+        this.opts.dens.push(d.v);
+        return rac(P.mul(n.v, Dn(d)), P.mul(Dn(n), d.v), { txt });
       }
       if (tk.t === 'sqrt') {
         let body;
         if (tk.empty) { const r = this.power(); body = r; }
         else body = evalItems(tk.body, this.opts.sub());
         let n = 2, ntxt = '';
-        if (tk.idx) { const iv = evalItems(tk.idx, this.opts.sub()); if (!P.isConst(iv.v)) throw new CalcError('índice inválido'); n = iv.v[0]; ntxt = iv.txt; }
-        if (!P.isConst(body.v)) throw new CalcError('x dentro da raiz não é suportado');
+        if (tk.idx) { const iv = evalItems(tk.idx, this.opts.sub()); if (!cst(iv)) throw new CalcError('índice inválido'); n = iv.v[0]; ntxt = iv.txt; }
+        if (!cst(body)) throw new CalcError('x dentro da raiz não é suportado');
         const a = body.v[0];
         let r;
         if (a < 0) {
@@ -278,10 +307,17 @@
   function supTxt(t) { return /^[−\-]?[0-9x]+$/.test(t) ? t.split('').map(ch => SUPS[ch] || ch).join('') : '^(' + t + ')'; }
 
   function powV(b, e) {
-    if (!P.isConst(e.v)) throw new CalcError('expoente com x não é suportado');
+    if (!cst(e)) throw new CalcError('expoente com x não é suportado');
     const ev = e.v[0];
     const bv = b.pct ? P.scale(b.v, 1 / 100) : b.v;
     const txt = wrapPow(b.txt) + supTxt(e.txt);
+    if (b.d) {
+      // (a/b)^n
+      if (!Number.isInteger(ev) || Math.abs(ev) > 12) throw new CalcError('potência de x não suportada');
+      let nu = [1], de = [1];
+      for (let k = 0; k < Math.abs(ev); k++) { nu = P.mul(nu, bv); de = P.mul(de, b.d); }
+      return ev >= 0 ? rac(nu, de, { txt }) : rac(de, nu, { txt });
+    }
     if (P.isConst(bv)) {
       const a = bv[0];
       let r;
@@ -294,9 +330,9 @@
       if (a === 0 && ev < 0) throw new CalcError('divisão por zero');
       return { v: [r], txt };
     }
-    if (!Number.isInteger(ev) || ev < 0 || ev > 12) throw new CalcError('potência de x não suportada');
-    let r = [1]; for (let k = 0; k < ev; k++) r = P.mul(r, bv);
-    return { v: r, txt };
+    if (!Number.isInteger(ev) || Math.abs(ev) > 12) throw new CalcError('potência de x não suportada');
+    let r = [1]; for (let k = 0; k < Math.abs(ev); k++) r = P.mul(r, bv);
+    return ev >= 0 ? { v: r, txt } : rac([1], r, { txt }); // x⁻² = 1/x²
   }
   function wrapPow(t) { return /^[0-9.,x]+$/.test(t) || (/^\(.*\)$/.test(t) && balanced(t.slice(1, -1))) ? t : '(' + t + ')'; }
 
@@ -310,7 +346,7 @@
       if (tk.t === ')') throw new CalcError('parênteses');
       throw new CalcError('incompleta', 'inc');
     }
-    return { v: v.pct ? P.scale(v.v, 1 / 100) : v.v, txt: v.txt };
+    return { v: v.pct ? P.scale(v.v, 1 / 100) : v.v, d: v.d, txt: v.txt };
   }
 
   // ---------- raízes de polinômio ----------
@@ -390,7 +426,7 @@
     while (parts.length > 1 && parts[parts.length - 1].length === 0) parts.pop();
     const hasEq = parts.length >= 2;
     const roles = xRoleFactory(items, hasEq);
-    const mkOpts = () => { const o = { xRole: tk => roles.get(tk.sym) || 'var', usedX: false }; o.sub = () => o; return o; };
+    const mkOpts = () => { const o = { xRole: tk => roles.get(tk.sym) || 'var', usedX: false, dens: [] }; o.sub = () => o; return o; };
     const opts = mkOpts();
     const evals = [];
     for (const part of parts) {
@@ -404,15 +440,19 @@
     const res = { exprTxt, roles };
     if (!hasEq) {
       const v = evals[0].v;
-      if (!P.isConst(v)) return Object.assign(res, { status: 'needEq', msg: 'escreva "= 0" (ou outro valor) para resolver' });
+      if (!cst(evals[0])) return Object.assign(res, { status: 'needEq', msg: 'escreva "= 0" (ou outro valor) para resolver' });
       return Object.assign(res, { status: 'value', value: v[0] });
     }
     if (evals.length > 2) {
       // a = b = c → todas iguais?
-      const ok = evals.every(e => P.isConst(e.v)) && evals.every(e => Math.abs(e.v[0] - evals[0].v[0]) < 1e-9 * Math.max(1, Math.abs(evals[0].v[0])));
+      const ok = evals.every(e => cst(e)) && evals.every(e => Math.abs(e.v[0] - evals[0].v[0]) < 1e-9 * Math.max(1, Math.abs(evals[0].v[0])));
       return Object.assign(res, { status: 'check', ok });
     }
-    const diff = P.sub(evals[0].v, evals[1].v);
+    // a/b = c/d  →  a·d − c·b = 0 (os valores de x que zeram um denominador não valem)
+    const A0 = evals[0], B0 = evals[1];
+    const diff = (A0.d || B0.d) ? P.sub(P.mul(A0.v, Dn(B0)), P.mul(B0.v, Dn(A0))) : P.sub(A0.v, B0.v);
+    const proibidos = opts.dens.concat([Dn(A0), Dn(B0)]).filter(p => !P.isConst(p));
+    const valeX = x => proibidos.every(p => Math.abs(evalP(p, x)) > 1e-9 * Math.max(1, Math.abs(x)));
     if (P.isConst(diff)) {
       if (opts.usedX) {
         return Object.assign(res, { status: Math.abs(diff[0]) < 1e-9 ? 'allx' : 'nosol' });
@@ -420,7 +460,15 @@
       const L = evals[0].v[0], R = evals[1].v[0];
       return Object.assign(res, { status: 'check', ok: Math.abs(L - R) <= 1e-9 * Math.max(1, Math.abs(L), Math.abs(R)), left: L });
     }
-    return Object.assign(res, { status: 'eq', sol: solvePoly(diff) });
+    const sol = solvePoly(diff);
+    if (proibidos.length && sol.roots) {
+      const antes = sol.roots.length;
+      sol.roots = sol.roots.filter(valeX);
+      sol.excl = antes - sol.roots.length;
+      if (!sol.roots.length && antes) return Object.assign(res, { status: 'nosol' });
+      if (sol.excl && sol.kind === 'quad') sol.kind = 'lin';
+    }
+    return Object.assign(res, { status: 'eq', sol, racional: proibidos.length > 0 });
   }
 
   // ---------- formatação pt-BR ----------
@@ -454,7 +502,7 @@
       if (b - a < 1e-12) break;
       b = 1 / (b - a);
     }
-    if (k1 > 1 && k1 <= 10000 && Math.abs(x - h1 / k1) < 1e-10 * Math.max(1, x)) return (sign < 0 ? '−' : '') + h1 + '/' + k1;
+    if (k1 > 1 && k1 <= 10000 && Math.abs(x - h1 / k1) < 1e-10 * Math.max(1, x)) return (sign < 0 ? '−' : '') + fmt(h1) + '/' + fmt(k1);
     return null;
   }
 
