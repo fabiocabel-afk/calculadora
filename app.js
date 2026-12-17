@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.6.0';
+  const VERSION = '2.6.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -984,6 +984,14 @@
     // ponto no meio da altura = multiplicação
     let c = R.cls;
     const prev = row.items[idx - 1];
+    // vírgula: risquinho curto, embaixo, logo depois de um número (o reconhecedor vê "1", "/" ou ")")
+    if (/^[1\/()|]$/.test(c) && prev && prev.t === 'ch' && /[0-9]/.test(prev.c)) {
+      const b = boxOf(prev);
+      const baixo = R.y > b.y + 0.42 * b.h && R.y + R.h > b.y + 0.78 * b.h;
+      const curto = R.h < 0.62 * b.h && R.w < 0.6 * b.h;
+      const perto = R.x - (b.x + b.w) < 0.9 * b.h;
+      if (baixo && curto && perto) c = ',';
+    }
     if ((c === '.' || c === ',') && prev && prev.t === 'ch' && /[0-9x)]/.test(prev.c)) {
       const b = boxOf(prev); const rel = (cyOf(R) - b.y) / (b.h || 1);
       if (rel > 0.22 && rel < 0.7) c = '·';
