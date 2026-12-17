@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.7.0';
+  const VERSION = '2.7.1';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -623,24 +623,21 @@
   }
   // ---- bolinhas da seleção ----
   // onde dá para ir subindo/descendo de nível a partir da seleção atual
+  // cima/baixo ACRESCENTAM: no denominador, "cima" junta o numerador (vira a fração inteira);
+  // no numerador, "baixo" junta o denominador. Só aparecem quando há o que juntar.
+  function fracaoInteira() {
+    const n = sel.row.parent, pr = n.parentRow, k = pr.items.indexOf(n);
+    return { row: pr, a: k, b: k + 1 };
+  }
   function nivelAcima() {
     if (!sel) return null;
-    const row = sel.row, n = row.parent;
-    if (!n) return null;
-    if (n.t === 'frac' && row === n.den && n.num.items.length) return { row: n.num, a: 0, b: n.num.items.length }; // do denominador para o numerador
-    const pr = n.parentRow, k = pr.items.indexOf(n);
-    return { row: pr, a: k, b: k + 1 }; // sai para fora: pega a fração/raiz/expoente inteira
+    const n = sel.row.parent;
+    return n && n.t === 'frac' && sel.row === n.den && n.num.items.length ? fracaoInteira() : null;
   }
   function nivelAbaixo() {
     if (!sel) return null;
-    const row = sel.row, n = row.parent;
-    if (n && n.t === 'frac' && row === n.num && n.den.items.length) return { row: n.den, a: 0, b: n.den.items.length }; // numerador → denominador
-    if (sel.b - sel.a === 1) { // um bloco só selecionado: entra nele
-      const it = row.items[sel.a];
-      if (it.t === 'frac' && it.den.items.length) return { row: it.den, a: 0, b: it.den.items.length };
-      if ((it.t === 'sqrt' || it.t === 'sup') && it.body.items.length) return { row: it.body, a: 0, b: it.body.items.length };
-    }
-    return null;
+    const n = sel.row.parent;
+    return n && n.t === 'frac' && sel.row === n.num && n.den.items.length ? fracaoInteira() : null;
   }
   function alcas() {
     const sb = selBox(); if (!sb) return [];
