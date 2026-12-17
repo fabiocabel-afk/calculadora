@@ -132,6 +132,8 @@
     const nc = (t.match(/,/g) || []).length, np = (t.match(/\./g) || []).length;
     if (nc && np) { t = t.replace(/\./g, '').replace(',', '.'); }
     else if (nc === 1) t = t.replace(',', '.');
+    // um ponto só, com 3 algarismos depois e não começando por 0: separador de milhar (564.658 = 564 mil)
+    else if (np === 1 && /^[1-9]\d{0,2}\.\d{3}$/.test(t)) t = t.replace('.', '');
     else if (np > 1) t = t.replace(/\./g, '');
     else if (nc > 1) t = t.replace(/,/g, '');
     if (t === '.' || t === '') return NaN;

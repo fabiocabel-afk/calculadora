@@ -13,7 +13,7 @@
   // Não importa se é caneta escura no papel claro ou giz claro no quadro escuro: o fundo é a cor
   // que ocupa mais lugar em cada pedaço da imagem; escrita é o que foge bastante dessa cor.
   // Compara pela cor (azul no cinza separa mesmo com o mesmo brilho) e com a vizinhança (sombra não vira tinta).
-  function duasCores(img, mascara) {
+  function duasCores(img, mascara, nivel) {
     const W = img.width, H = img.height, N = W * H, px = img.data;
     const cfg = root.__cfgLeitura || {};
     // 1) alisa a granulação (média 3x3, separável); foto com muito ruído passa mais vezes
@@ -92,11 +92,16 @@
       sB += v * hd[v]; const mB = sB / wB, mF = (sum - sB) / wF, bt = wB * wF * (mB - mF) * (mB - mF);
       if (bt > best) { best = bt; otsu = v; }
     }
-    const thr = Math.max(otsu, 3 * med + 10, 22);
+    let thr = Math.max(otsu, 3 * med + 10, 22);
+    // nível > 0: sobe o limite em direção à cor da escrita (foto borrada/tela: traço "inchado")
+    let tinta = thr;
+    { let a = 0, n = 0; for (let v = thr; v < 256; v++) n += hd[v]; for (let v = thr; v < 256; v++) { a += hd[v]; if (a * 2 >= n) { tinta = v; break; } } }
+    if (nivel) thr = thr + nivel * Math.max(0, tinta - thr);
+    if (root.__dbg) { const q = f => { let a = 0; for (let v = 0; v < 256; v++) { a += hd[v]; if (a >= f * tot) return v; } return 255; }; root.__dbg.d = { otsu, med, thr, ruido, passadas, p50: q(.5), p70: q(.7), p80: q(.8), p90: q(.9), p95: q(.95), p99: q(.99) }; }
     // 5) histerese: ponto forte é escrita; ponto médio só se encostar num forte (o traço não se parte)
     const bin = new Uint8Array(N), fila = new Int32Array(N); let q = 0;
     for (let i = 0; i < N; i++) if (d[i] >= thr) { bin[i] = 1; fila[q++] = i; }
-    const fraco = (cfg.fraco || (ruido > 7 ? 0.55 : 0.75)) * thr;
+    const fraco = (cfg.fraco || (nivel ? 0.9 : ruido > 7 ? 0.55 : 0.75)) * thr;
     for (let h = 0; h < q; h++) {
       const i = fila[h], x = i % W, y = (i / W) | 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -226,12 +231,28 @@
   /** img: ImageData (já recortada). Retorna { symbols, items, tree, debug } */
   function lerImageData(img, mascara) {
     const W = img.width, H = img.height;
-    const dc = duasCores(img, mascara);
-    const g = dc.g, bin0 = dc.bin;
-    tirarLinhas(bin0, g, W, H);
-    const bin = fechar(bin0, W, H);
-    if (root.__dbg) root.__dbg.bin = { bin, W, H };
-    let comps = components(bin, W, H);
+    // separa fundo × escrita; se o traço sair "inchado" (foto de tela, borrada: os números grudam),
+    // sobe o limite e tenta de novo
+    let dc, bin, comps, g;
+    const LIM = (root.__cfgLeitura && root.__cfgLeitura.lim) || 0.2;
+    const tent = [];
+    for (const nivel of [0, 0.35, 0.6, 0.8, 0.9]) {
+      dc = duasCores(img, mascara, nivel); g = dc.g;
+      const b0 = dc.bin;
+      tirarLinhas(b0, g, W, H);
+      bin = nivel ? b0 : fechar(b0, W, H); // traço grosso não precisa fechar falhas (e fecharia a abertura do 6)
+      comps = components(bin, W, H);
+      const grandes = comps.filter(c => c.area > 20);
+      const maxH = Math.max(1, ...grandes.map(c => c.h));
+      const altos = grandes.filter(c => c.h >= 0.5 * maxH && c.w < 2.5 * c.h);
+      const hs = altos.map(c => c.h).sort((a, b) => a - b);
+      const hmed = hs.length ? hs[hs.length >> 1] : maxH;
+      const razao = altos.length ? espessura(altos, bin, W, H) / hmed : 0;
+      tent.push({ nivel, razao: +razao.toFixed(3), n: hs.length });
+      if (razao <= LIM) break;
+    }
+    const nivelUsado = tent[tent.length - 1].nivel;
+    if (root.__dbg) { root.__dbg.bin = { bin, W, H }; root.__dbg.tent = tent; }
     // granulação: pontinhos bem menores que a espessura do traço não são escrita
     if (comps.length) {
       const sw = espessura(comps, bin, W, H);
@@ -393,6 +414,36 @@
       const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       infoUlt = null;
       let cls = classify(gr, box, W, lineH, isBar, isDot, comps, baseY);
+      // 8 × 6 × 9 pelos "olhos": o 8 tem dois parecidos; o 6 só embaixo (ou um furinho em cima); o 9 só em cima
+      // (só quando a foto veio "inchada" — tela, borrão; na escrita à mão o reconhecedor já acerta)
+      if (nivelUsado > 0 && (cls === '8' || cls === '6' || cls === '9') && gr.length === 1 && box.h > 0.5 * lineH) {
+        const olhos = buracos(gr[0].pix, W, gr[0]).filter(b => b.area > 0.004 * box.w * box.h);
+        const meio = box.y + box.h / 2;
+        const cima = olhos.filter(b => b.y + b.h / 2 < meio), baixo = olhos.filter(b => b.y + b.h / 2 >= meio);
+        const aC = cima.reduce((a, b) => a + b.area, 0), aB = baixo.reduce((a, b) => a + b.area, 0);
+        // centro (ponderado) de cada lado: no 8 os dois olhos ficam um em cima do outro; no 6 o "olho" de cima
+        // é a pontinha da curva que encostou (fica deslocada para a direita); no 9, a de baixo, para a esquerda
+        const cxm = l => l.reduce((a, b) => a + (b.x + b.w / 2) * b.area, 0) / Math.max(1, l.reduce((a, b) => a + b.area, 0));
+        const dx = aC > 0 && aB > 0 ? (cxm(cima) - cxm(baixo)) / box.w : 0;
+        if (root.__dbg) (root.__dbg.olhos = root.__dbg.olhos || []).push([cls, box.x, aC, aB, +dx.toFixed(2)]);
+        if (aB > 0 && aC < 0.3 * aB) cls = '6';
+        else if (aC > 0 && aB < 0.3 * aC) cls = '9';
+        else if (aC > 0 && aB > 0) {
+          // os dois olhos fechados (foto borrada fecha a abertura do 6 e do 9): olha a "cintura".
+          // O 8 aperta dos dois lados no meio; o 6 tem o lado esquerdo reto e um dente à direita, em cima; o 9, o contrário
+          const esq = new Array(box.h).fill(1e9), dir = new Array(box.h).fill(-1);
+          for (const q of gr[0].pix) { const y = ((q / W) | 0) - box.y, x = q % W - box.x; if (x < esq[y]) esq[y] = x; if (x > dir[y]) dir[y] = x; }
+          const faixa = (a, b, arr, f) => { const v = []; for (let y = Math.round(a * box.h); y < Math.round(b * box.h); y++) if (arr[y] >= 0 && arr[y] < 1e9) v.push(arr[y]); return v.length ? f(...v) : 0; };
+          const bordaE = Math.min(faixa(0.15, 0.3, esq, Math.min), faixa(0.7, 0.85, esq, Math.min));
+          const bordaD = Math.max(faixa(0.15, 0.3, dir, Math.max), faixa(0.7, 0.85, dir, Math.max));
+          const apE = (faixa(0.35, 0.65, esq, Math.max) - bordaE) / box.w;   // aperto da cintura pela esquerda
+          const apD = (bordaD - faixa(0.3, 0.65, dir, Math.min)) / box.w;    // pela direita
+          if (root.__dbg) root.__dbg.olhos[root.__dbg.olhos.length - 1].push(+apE.toFixed(2), +apD.toFixed(2));
+          if (dx > 0.14 || (apE < 0.05 && apD > 0.1)) cls = '6';
+          else if (dx < -0.14 || (apD < 0.05 && apE > 0.1)) cls = '9';
+          else cls = '8';
+        }
+      }
       // "+" e "x" são quase quadrados; alto e estreito assim é "1" (com bandeirinha ou pezinho)
       if ((cls === '+' || cls === 'x' || cls === '×') && box.w < 0.6 * box.h && box.h > 0.6 * lineH) cls = '1';
       if (cls) syms.push(Object.assign({ id: nid++, cls, info: infoUlt }, box));
