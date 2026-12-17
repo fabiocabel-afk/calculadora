@@ -462,6 +462,6 @@
   window.CalcHist = {
     onChange() { clearTimeout(tRec); tRec = setTimeout(registrarRecente, 2500); },
     onClear() { clearTimeout(tRec); registrarRecente(); atualId = null; definirAberto(null); },
-    abrirPainel, abrirSalvar, get itens() { return itens; }, registrarAgora: registrarRecente
+    abrirPainel, abrirSalvar, get itens() { return itens; }, registrarAgora: registrarRecente, aviso
   };
 })();

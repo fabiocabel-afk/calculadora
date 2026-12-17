@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.6.2';
+  const VERSION = '2.7.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -347,7 +347,22 @@
       ctx.globalAlpha = 0.9; ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5 / Z; ctx.lineCap = 'round';
       [[sb.x - 3, sb.y - 4, sb.y + sb.h + 4], [sb.x + sb.w + 3, sb.y - 4, sb.y + sb.h + 4]].forEach(([x, a, b]) => { ctx.beginPath(); ctx.moveTo(x, a); ctx.lineTo(x, b); ctx.stroke(); });
       ctx.restore();
+      // bolinhas: esquerda/direita puxam a ponta; em cima/embaixo sobem/descem de nível (numerador ↔ denominador)
+      ctx.save();
+      alcas().forEach(h => {
+        const r = (h.tipo === 'e' || h.tipo === 'd' ? 10 : 11) / Z;
+        ctx.globalAlpha = 1; ctx.fillStyle = css('--accent');
+        ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / Z; ctx.stroke();
+        if (h.tipo === 'c' || h.tipo === 'b') { // setinha dentro
+          const k = 4.5 / Z, dy = h.tipo === 'c' ? -1 : 1;
+          ctx.beginPath(); ctx.moveTo(h.x - k, h.y + dy * -k * 0.5); ctx.lineTo(h.x, h.y + dy * k * 0.7); ctx.lineTo(h.x + k, h.y + dy * -k * 0.5);
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2 / Z; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+        }
+      });
+      ctx.restore();
     }
+    posicionarBarra(sb);
     if (kbOpen && L.caret && caretOn && !sb) {
       ctx.save(); ctx.strokeStyle = css('--accent'); ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(L.caret.x, L.caret.top); ctx.lineTo(L.caret.x, L.caret.bot); ctx.stroke(); ctx.restore();
@@ -556,6 +571,15 @@
   }
   function kbDown(e) {
     const p = ptOf(e), pos = posAt(p), agora = performance.now(), sp = scr(e);
+    barraCursor = false; clearTimeout(lpTeclado);
+    // pegou uma bolinha da seleção?
+    const h = sel && alcaEm(sp);
+    if (h) {
+      kbSel = { alca: h.tipo, sx: sp.x, sy: sp.y, moved: false, fixo: h.tipo === 'e' ? { row: sel.row, idx: sel.b } : { row: sel.row, idx: sel.a } };
+      draw(); return;
+    }
+    // segurar parado: mostra "Colar" no cursor
+    lpTeclado = setTimeout(() => { if (kbSel && !kbSel.moved) { kbSel.longo = true; barraCursor = true; try { navigator.vibrate && navigator.vibrate(20); } catch (_) {} draw(); } }, 550);
     kbSel = { anchor: pos, sx: sp.x, sy: sp.y, moved: false };
     // dois toques no mesmo lugar: seleciona o número todo
     if (ultToque && agora - ultToque.t < 350 && Math.hypot(sp.x - ultToque.x, sp.y - ultToque.y) < 24) {
@@ -569,7 +593,14 @@
   function kbMove(e) {
     const sp = scr(e);
     if (!kbSel.moved && Math.hypot(sp.x - kbSel.sx, sp.y - kbSel.sy) < 8) return;
-    kbSel.moved = true;
+    kbSel.moved = true; clearTimeout(lpTeclado);
+    if (kbSel.alca === 'e' || kbSel.alca === 'd') {
+      // puxando uma ponta: a outra fica parada
+      const pos = posAt(ptOf(e)), ns = selecaoEntre(kbSel.fixo, pos);
+      if (ns) { sel = ns; editor.setCursorIn(ns.row, kbSel.alca === 'd' ? ns.b : ns.a); }
+      draw(); return;
+    }
+    if (kbSel.alca) return;
     const pos = posAt(ptOf(e));
     const ns = selecaoEntre(kbSel.anchor, pos);
     sel = ns;
@@ -579,10 +610,134 @@
     draw();
   }
   function kbUp(e) {
-    const k = kbSel; kbSel = null;
+    const k = kbSel; kbSel = null; clearTimeout(lpTeclado);
+    if (k.alca === 'c' || k.alca === 'b') {
+      const n = k.alca === 'c' ? nivelAcima() : nivelAbaixo();
+      if (n) { sel = n; editor.setCursorIn(n.row, n.b); }
+      relayout(); draw(); return;
+    }
+    if (k.alca) { relayout(); draw(); return; }
+    if (k.longo) { draw(); return; }
     if (!k.moved && !k.duplo) { const sp = scr(e); ultToque = { t: performance.now(), x: sp.x, y: sp.y }; }
     relayout(); draw();
   }
+  // ---- bolinhas da seleção ----
+  // onde dá para ir subindo/descendo de nível a partir da seleção atual
+  function nivelAcima() {
+    if (!sel) return null;
+    const row = sel.row, n = row.parent;
+    if (!n) return null;
+    if (n.t === 'frac' && row === n.den && n.num.items.length) return { row: n.num, a: 0, b: n.num.items.length }; // do denominador para o numerador
+    const pr = n.parentRow, k = pr.items.indexOf(n);
+    return { row: pr, a: k, b: k + 1 }; // sai para fora: pega a fração/raiz/expoente inteira
+  }
+  function nivelAbaixo() {
+    if (!sel) return null;
+    const row = sel.row, n = row.parent;
+    if (n && n.t === 'frac' && row === n.num && n.den.items.length) return { row: n.den, a: 0, b: n.den.items.length }; // numerador → denominador
+    if (sel.b - sel.a === 1) { // um bloco só selecionado: entra nele
+      const it = row.items[sel.a];
+      if (it.t === 'frac' && it.den.items.length) return { row: it.den, a: 0, b: it.den.items.length };
+      if ((it.t === 'sqrt' || it.t === 'sup') && it.body.items.length) return { row: it.body, a: 0, b: it.body.items.length };
+    }
+    return null;
+  }
+  function alcas() {
+    const sb = selBox(); if (!sb) return [];
+    const cy = sb.y + sb.h / 2, cx = sb.x + sb.w / 2, out = [];
+    out.push({ tipo: 'e', x: sb.x - 3 - 11 / Z, y: cy }, { tipo: 'd', x: sb.x + sb.w + 3 + 11 / Z, y: cy });
+    // cima/baixo ficam fora da conta inteira (no meio de uma fração cobririam o denominador)
+    const rb = editor.root._box || sb;
+    const topo = Math.min(sb.y, rb.y), fundo = Math.max(sb.y + sb.h, rb.y + rb.h);
+    if (nivelAcima()) out.push({ tipo: 'c', x: cx, y: topo - 6 - 13 / Z });
+    if (nivelAbaixo()) out.push({ tipo: 'b', x: cx, y: fundo + 6 + 13 / Z });
+    return out;
+  }
+  function alcaEm(sp) { // bolinha perto do dedo (em pixels da tela)
+    let best = null, md = 26;
+    for (const h of alcas()) { const d = Math.hypot((h.x - viewX) * Z - sp.x, (h.y - viewY) * Z - sp.y); if (d < md) { md = d; best = h; } }
+    return best;
+  }
+
+  // ---- barra copiar / recortar / colar ----
+  const aviso = (t, k) => { try { if (window.CalcHist && window.CalcHist.aviso) window.CalcHist.aviso(t, k); } catch (_) { /* aviso não pode travar a edição */ } };
+  const barra = document.getElementById('selBar');
+  let barraCursor = false, lpTeclado = null, clip = null;
+  function posicionarBarra(sb) {
+    if (!barra) return;
+    const mostrar = kbOpen && !kbSel && ((sel && sb) || barraCursor);
+    barra.hidden = !mostrar;
+    if (!mostrar) return;
+    barra.querySelectorAll('[data-sel]').forEach(b => { b.hidden = !sel && b.dataset.sel !== 'colar' && b.dataset.sel !== 'tudo'; });
+    let box = sb;
+    if (!box && L.caret) box = { x: L.caret.x, y: L.caret.top, w: 0, h: L.caret.bot - L.caret.top };
+    if (!box) { barra.hidden = true; return; }
+    const r = cv.getBoundingClientRect();
+    const bw = barra.offsetWidth || 240, bh = barra.offsetHeight || 44;
+    let x = r.left + (box.x + box.w / 2 - viewX) * Z - bw / 2;
+    // acima da conta inteira (e da bolinha de cima), para não cobrir nada
+    const rb = editor.root._box || box;
+    const topo = Math.min(box.y, rb.y), fundo = Math.max(box.y + box.h, rb.y + rb.h);
+    let y = r.top + (topo - viewY) * Z - bh - 40;
+    if (y < r.top + 4) y = r.top + (fundo - viewY) * Z + 40; // sem espaço em cima: vai para baixo
+    x = Math.max(r.left + 6, Math.min(r.right - bw - 6, x));
+    barra.style.left = x + 'px'; barra.style.top = y + 'px';
+  }
+  function textoDe(items) {
+    return items.map(it => it.t === 'ch' ? it.c
+      : it.t === 'frac' ? '(' + textoDe(it.num.items) + ')/(' + textoDe(it.den.items) + ')'
+      : it.t === 'sqrt' ? (it.idx && it.idx.items.length ? '(' + textoDe(it.idx.items) + ')' : '') + '√(' + textoDe(it.body.items) + ')'
+      : '^(' + textoDe(it.body.items) + ')').join('');
+  }
+  function copiarSel() {
+    if (!sel) return false;
+    const pedaco = sel.row.items.slice(sel.a, sel.b);
+    clip = { dados: CalcEditor.serialize({ items: pedaco }), texto: textoDe(pedaco) };
+    try { if (navigator.clipboard) navigator.clipboard.writeText(clip.texto).catch(() => {}); } catch (_) { /* só a cópia interna */ }
+    return true;
+  }
+  // texto de fora (outro app) → teclas da calculadora
+  function teclasDoTexto(t) {
+    const out = [];
+    for (const ch of String(t)) {
+      if (/[0-9,.()%=+]/.test(ch)) out.push(ch);
+      else if (ch === '-' || ch === '−' || ch === '–') out.push('-');
+      else if (ch === '*' || ch === '×' || ch === '·') out.push('×');
+      else if (ch === '/' || ch === '÷' || ch === ':') out.push('÷');
+      else if (ch === 'x' || ch === 'X') out.push('x');
+    }
+    return out;
+  }
+  async function colar() {
+    let externo = null;
+    try { if (navigator.clipboard && navigator.clipboard.readText) externo = await navigator.clipboard.readText(); } catch (_) { externo = null; }
+    // o que foi copiado aqui mesmo entra com frações e raízes; texto de outro lugar entra tecla por tecla
+    const usarInterno = clip && (externo == null || externo === '' || externo === clip.texto);
+    const teclas = usarInterno ? null : teclasDoTexto(externo || '');
+    if (!usarInterno && !teclas.length) { aviso('Nada para colar', 'err'); return; }
+    snapshot();
+    apagarSelecao();
+    if (usarInterno) {
+      const r = CalcEditor.deserialize(clip.dados);
+      const c = editor.cur;
+      r.items.forEach((it, i) => editor.insertAt(c.row, c.idx + i, it));
+      editor.setCursorIn(c.row, c.idx + r.items.length);
+    } else teclas.forEach(k => editor.key(k));
+    barraCursor = false; caretOn = true;
+    afterChange(true);
+  }
+  if (barra) {
+    barra.addEventListener('pointerdown', e => e.preventDefault()); // não tira o foco nem vira toque na folha
+    barra.addEventListener('click', async e => {
+      const b = e.target.closest('[data-sel]'); if (!b) return;
+      const a = b.dataset.sel;
+      if (a === 'copiar') { if (copiarSel()) aviso('Copiado'); sel = null; barraCursor = false; draw(); }
+      else if (a === 'recortar') { if (copiarSel()) { snapshot(); apagarSelecao(); barraCursor = false; afterChange(true); aviso('Recortado'); } }
+      else if (a === 'colar') await colar();
+      else if (a === 'tudo') { const R = editor.root; if (R.items.length) { sel = { row: R, a: 0, b: R.items.length }; editor.setCursorIn(R, R.items.length); } barraCursor = false; draw(); }
+    });
+  }
+
   // apaga o que está selecionado; devolve true se havia seleção
   function apagarSelecao() {
     if (!sel) return false;
@@ -1233,7 +1388,7 @@
     afterChange(true);
   }
   function setKeyboard(open) {
-    kbOpen = open; sel = null; kbSel = null;
+    kbOpen = open; sel = null; kbSel = null; barraCursor = false;
     document.body.classList.toggle('kb-open', open);
     resize();
     $('#kbBtn').setAttribute('aria-pressed', open ? 'true' : 'false');
@@ -1477,7 +1632,8 @@
   window.__calc = {
     get symbols() { return L.symbols; },
     get layout() { return L; },
-    get sel() { return sel ? { a: sel.a, b: sel.b, raiz: sel.row === editor.root } : null; },
+    get sel() { return sel ? { a: sel.a, b: sel.b, raiz: sel.row === editor.root, linha: sel.row === editor.root ? 'raiz' : (sel.row.parent.t + ':' + (sel.row.parent.num === sel.row ? 'num' : sel.row.parent.den === sel.row ? 'den' : 'corpo')) } : null; },
+    get alcas() { return alcas().map(h => { const r = cv.getBoundingClientRect(); return { tipo: h.tipo, x: r.left + (h.x - viewX) * Z, y: r.top + (h.y - viewY) * Z }; }); },
     get kbOpen() { return kbOpen; },
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
