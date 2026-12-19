@@ -47,9 +47,9 @@
 
   // ---------------- recentes automáticos ----------------
   let atualId = null, tRec = null;
-  function registrarRecente() {
+  function registrarRecente(dado) {
     tRec = null;
-    const st = A.state();
+    const st = dado || A.state();
     if (!st.ok) return;
     const json = JSON.stringify(st.tree);
     const agora = new Date().toISOString();
@@ -456,12 +456,19 @@
     const x = itemAberto();
     A.setTitle(x ? x.name : null);
   }
-  definirAberto(abertoId);
+  // com o cartão "Continuar?" na tela, o nome do salvo só aparece se a pessoa continuar
+  if (A.retomarPendente && A.retomarPendente()) A.setTitle(null); else definirAberto(abertoId);
 
   // ---------------- ligações com a folha ----------------
   window.CalcHist = {
     onChange() { clearTimeout(tRec); tRec = setTimeout(registrarRecente, 2500); },
     onClear() { clearTimeout(tRec); registrarRecente(); atualId = null; definirAberto(null); },
-    abrirPainel, abrirSalvar, get itens() { return itens; }, registrarAgora: registrarRecente, aviso
+    abrirPainel, abrirSalvar, get itens() { return itens; }, registrarAgora: registrarRecente, aviso,
+    // resposta do cartão "Continuar?": continuou (volta o nome do salvo) ou começou outra (guarda a anterior nos Recentes)
+    retomado(continuou, r) {
+      if (continuou) { definirAberto(abertoId); return; }
+      if (r && r.ok && r.tree && r.tree.length) { atualId = null; registrarRecente({ ok: true, tree: r.tree, expr: r.expr, res: r.res }); atualId = null; }
+      definirAberto(null);
+    }
   };
 })();

@@ -5,12 +5,13 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.7.1';
+  const VERSION = '2.8.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
   const MARGIN = 28;
   const STORE_KEY = 'calcmao.v2.conta';
+  let retomar = null; // conta da última vez esperando a resposta do cartão "Continuar?" — { tree, expr, res, ok }
 
   const $ = s => document.querySelector(s);
   const cv = $('#cv');
@@ -48,7 +49,10 @@
     if (undoStack.length > 100) undoStack.shift();
     updateButtons();
   }
-  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(editor.toJSON())); } catch (e) { /* sem armazenamento */ } }
+  function save() {
+    if (retomar && editor.isEmpty()) return; // ainda decidindo se continua a conta anterior
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(editor.toJSON())); } catch (e) { /* sem armazenamento */ }
+  }
   function load() {
     try { const raw = localStorage.getItem(STORE_KEY); if (raw) editor.load(JSON.parse(raw)); }
     catch (e) { editor.reset(); }
@@ -1385,6 +1389,7 @@
     afterChange(true);
   }
   function setKeyboard(open) {
+    if (open && retomar) fecharRetomar(false);
     kbOpen = open; sel = null; kbSel = null; barraCursor = false;
     document.body.classList.toggle('kb-open', open);
     resize();
@@ -1565,11 +1570,57 @@
   })();
 
   // ---------------- início ----------------
+  // a conta da última vez NÃO volta direto para a folha: aparece num cartão embaixo
+  // ("Continuar?"). Tocar no cartão continua; o X (ou começar a escrever) começa uma conta nova.
   load();
   setTheme(false); // sempre começa no modo claro
   resize();
   afterChange(true);
+  // recarregou por causa de uma atualização do app: a conta continua na tela, sem perguntar
+  let veioDeAtualizacao = false;
+  try { veioDeAtualizacao = sessionStorage.getItem('calcmao.continuar') === '1'; sessionStorage.removeItem('calcmao.continuar'); } catch (_) { /* ok */ }
+  if (!editor.isEmpty() && !veioDeAtualizacao) {
+    const st0 = { tree: editor.toJSON(), expr: elExpr.textContent, res: elRes.textContent, ok: ['ok', 'true', 'false', 'warn'].includes(elTotal.dataset.state) && elRes.textContent !== '?' };
+    retomar = st0;
+    editor.reset(); viewX = 0; viewY = 0; Z = 1;
+    afterChange(false);
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(st0.tree)); } catch (_) { /* fica como estava */ } // a folha vazia não apaga a conta antes da escolha
+  }
   undoStack = []; updateButtons();
+  function mostrarRetomar() {
+    const c = $('#retomar'); if (!c) return;
+    if (!retomar) { c.hidden = true; return; }
+    $('#rtExpr').textContent = retomar.expr || '';
+    $('#rtRes').textContent = retomar.res || '';
+    c.hidden = false; requestAnimationFrame(() => c.classList.add('on'));
+  }
+  function fecharRetomar(continuar) {
+    if (!retomar) return;
+    const r = retomar; retomar = null;
+    const c = $('#retomar'); c.classList.remove('on'); setTimeout(() => { c.hidden = true; }, 200);
+    if (continuar) {
+      pending = []; clearTimeout(timer); recent = null; sel = null;
+      editor.load(r.tree); editor.cleanup();
+      Z = 1; viewY = 0; viewX = 0;
+      afterChange(true);
+      undoStack = []; updateButtons();
+      if (window.CalcHist && window.CalcHist.retomado) try { window.CalcHist.retomado(true); } catch (_) { /* ok */ }
+    } else {
+      // conta nova: a anterior fica guardada nos Recentes
+      if (window.CalcHist && window.CalcHist.retomado) try { window.CalcHist.retomado(false, r); } catch (_) { /* ok */ }
+      if (editor.isEmpty()) save();
+    }
+  }
+  {
+    const c = $('#retomar');
+    if (c) {
+      $('#rtX').addEventListener('click', e => { e.stopPropagation(); fecharRetomar(false); });
+      c.addEventListener('click', () => fecharRetomar(true));
+    }
+    // começou a escrever, abriu o teclado ou usou a folha: é conta nova
+    cv.addEventListener('pointerdown', () => { if (retomar) fecharRetomar(false); }, true);
+  }
+  mostrarRetomar();
   $('#ver').textContent = 'v' + VERSION;
   // ---------------- atualização: aviso "há uma nova versão" ----------------
   (function atualizacoes() {
@@ -1577,7 +1628,10 @@
     const banner = $('#updBanner');
     let waiting = null, recarregando = false;
     const mostrar = w => { waiting = w; banner.hidden = false; requestAnimationFrame(() => banner.classList.add('on')); };
+    const tinhaControle = !!navigator.serviceWorker.controller;
+    const manterConta = () => { try { if (!retomar) sessionStorage.setItem('calcmao.continuar', '1'); } catch (_) { /* ok */ } };
     banner.addEventListener('click', () => {
+      manterConta();
       if (!waiting) { location.reload(); return; }
       banner.querySelector('.txt').textContent = 'Instalando a nova versão…';
       waiting.postMessage({ type: 'INSTALAR_AGORA' });
@@ -1585,6 +1639,7 @@
     });
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (recarregando) return; recarregando = true;
+      if (tinhaControle) manterConta(); // na primeira instalação também dispara, mas aí não é atualização
       if (waiting) location.reload();
     });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -1608,6 +1663,7 @@
       return { ok: ['ok', 'true', 'false', 'warn'].includes(t) && !editor.isEmpty() && elRes.textContent !== '?', empty: editor.isEmpty(), tree: editor.toJSON(), expr: elExpr.textContent, res: elRes.textContent, sub: elSub.textContent };
     },
     loadTree(tree) {
+      if (retomar) { retomar = null; const c = $('#retomar'); if (c) c.hidden = true; } // abriu outra conta pelo histórico/câmera
       if (pending.length) { clearTimeout(timer); pending = []; }
       sel = null;
       snapshot(); recent = null;
@@ -1622,7 +1678,8 @@
       el.hidden = !nome; el.querySelector('span').textContent = nome || '';
     },
     setTheme, isDark: () => document.documentElement.dataset.theme === 'dark',
-    setMilhar, milhar: () => CalcEditor.opcoes.milhar
+    setMilhar, milhar: () => CalcEditor.opcoes.milhar,
+    retomarPendente: () => !!retomar
   };
 
   // gancho para testes automatizados
@@ -1635,6 +1692,7 @@
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
     get dragging() { return drag ? drag.node.c : null; },
+    get retomar() { return retomar ? { expr: retomar.expr, res: retomar.res } : null; },
     get modoUm() { return modoUm ? modoUm.tipo + (modoUm.usado ? ':usado' : '') : null; },
     centerView,
     get contentW() { return contentW; },
