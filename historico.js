@@ -13,6 +13,8 @@
   const ICON_SAVE = '<svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>';
   const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
   const ICON_PIN = '<svg viewBox="0 0 24 24"><path d="M16 3H8v2h1v6l-3 3v2h5.2v5h1.6v-5H18v-2l-3-3V5h1V3z"/></svg>';
+  const ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
+  const ICON_X = '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>';
   const ICON_ALCA = '<svg viewBox="0 0 24 24"><path d="M9 6a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9 18a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/></svg>';
   const VAZIO = {
     recentes: ['<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.5 5H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg>', 'Nenhum cálculo ainda.<br>As contas que você fizer aparecem aqui sozinhas.'],
@@ -142,9 +144,10 @@
     listar();
   }
   function fecharPainel() {
-    painel.hidden = true; document.body.classList.remove('painel-aberto'); detalheId = null;
+    painel.hidden = true; document.body.classList.remove('painel-aberto'); detalheId = null; sairSel(true);
   }
   $('#pVoltar').addEventListener('click', () => {
+    if (selIds) { sairSel(); return; }
     if (detalheId) { detalheId = null; listar(); return; }
     if (history.state && history.state.calcPainel) history.back(); else fecharPainel();
   });
@@ -152,12 +155,126 @@
     if (!$('#modalSalvar').hidden) { fecharSalvar(); return; }
     if (!$('#modalApp').hidden) { fecharApp(); return; }
     if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
+    // voltar do celular com cálculos selecionados: só cancela a seleção (o painel continua aberto)
+    if (!painel.hidden && selIds) { sairSel(); try { history.pushState({ calcPainel: 1 }, ''); } catch (_) { /* ok */ } return; }
     if (!painel.hidden) fecharPainel();
   });
   $('#abas').addEventListener('click', e => {
     const b = e.target.closest('button[data-aba]'); if (!b) return;
-    aba = b.dataset.aba; detalheId = null; listar();
+    aba = b.dataset.aba; detalheId = null; sairSel(true); listar();
   });
+
+  // ---------------- seleção de vários cálculos ----------------
+  // segurar o dedo num cálculo entra no modo de seleção; sem soltar, arrastar marca os outros
+  // pelo caminho; depois, cada toque marca/desmarca. A barra embaixo das abas mostra a contagem,
+  // Compartilhar (todos numa folha só), Excluir e o X para cancelar.
+  let selIds = null, engolirClique = false;
+  const barSel = $('#hSel');
+  function atualizarBarSel() {
+    const n = selIds ? selIds.size : 0;
+    barSel.hidden = !selIds; painel.classList.toggle('selecionando', !!selIds);
+    $('#hsN').textContent = n + (n === 1 ? ' selecionado' : ' selecionados');
+    desarmarExcluir();
+    lista.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', !!selIds && selIds.has(c.dataset.id)));
+  }
+  function entrarSel(id) {
+    if (!selIds) selIds = new Set();
+    selIds.add(id); atualizarBarSel();
+  }
+  function alternarSel(id) {
+    if (!selIds) return;
+    if (selIds.has(id)) selIds.delete(id); else selIds.add(id);
+    if (!selIds.size) { sairSel(); return; } // tirou o último: sai do modo de seleção
+    atualizarBarSel();
+  }
+  function sairSel(semRedesenhar) {
+    if (!selIds) return;
+    selIds = null; varre = null;
+    if (!semRedesenhar) atualizarBarSel(); else { barSel.hidden = true; painel.classList.remove('selecionando'); }
+  }
+  const selecionados = () => doAba().filter(x => selIds && selIds.has(x.id)); // na ordem em que aparecem na lista
+  let armado = null;
+  function desarmarExcluir() {
+    if (armado) { clearTimeout(armado); armado = null; }
+    const b = $('#hsExc'); b.classList.remove('armado'); b.lastChild.textContent = 'Excluir';
+  }
+  $('#hsX').addEventListener('click', () => sairSel());
+  $('#hsExc').addEventListener('click', ev => {
+    if (!selIds || !selIds.size) return;
+    const b = ev.currentTarget, n = selIds.size;
+    if (!armado) { // primeiro toque só arma: excluir é sério
+      b.classList.add('armado'); b.lastChild.textContent = 'Confirmar (' + n + ')';
+      armado = setTimeout(desarmarExcluir, 4000); return;
+    }
+    const tirar = new Set(selIds);
+    if (gravar(itens.filter(i => !tirar.has(i.id)))) {
+      if (abertoId && tirar.has(abertoId)) definirAberto(null);
+      sairSel(true); listar();
+      aviso(n === 1 ? 'Cálculo excluído' : n + ' cálculos excluídos');
+    }
+  });
+  $('#hsComp').addEventListener('click', async () => {
+    const l = selecionados(); if (!l.length) return;
+    const ok = await compartilharVarios(l.map(paraCompartilhar));
+    if (ok) { sairSel(); }
+  });
+
+  // segurar 0,5 s
+  let toque = null, varre = null, rolaTimer = null;
+  lista.addEventListener('pointerdown', e => {
+    if (e.button > 0 || e.target.closest('[data-alca]') && !selIds) return;
+    const c = e.target.closest('.card'); if (!c) return;
+    const t = { id: e.pointerId, x: e.clientX, y: e.clientY, card: c };
+    t.timer = setTimeout(() => {
+      if (toque !== t) return;
+      toque = null;
+      const ja = selIds && selIds.has(c.dataset.id);
+      entrarSel(c.dataset.id);
+      engolirClique = true; // o clique que vem ao soltar não desmarca
+      if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {}
+      const ids = [...lista.querySelectorAll('.card')].map(k => k.dataset.id);
+      varre = { id: e.pointerId, ini: ids.indexOf(c.dataset.id), base: new Set(selIds), y: e.clientY, x: e.clientX, ja };
+    }, 500);
+    toque = t;
+  });
+  lista.addEventListener('pointermove', e => {
+    if (toque && e.pointerId === toque.id && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 10) { clearTimeout(toque.timer); toque = null; }
+    if (!varre || e.pointerId !== varre.id) return;
+    e.preventDefault();
+    varre.x = e.clientX; varre.y = e.clientY;
+    varrer(); rolarNaBorda();
+  });
+  // enquanto marca arrastando, a lista não rola com o dedo (só rola sozinha encostando na borda)
+  lista.addEventListener('touchmove', e => { if (varre) e.preventDefault(); }, { passive: false });
+  function varrer() {
+    if (!varre || !selIds) return;
+    const el = document.elementFromPoint(lista.getBoundingClientRect().left + 30, varre.y);
+    const c = el && el.closest && el.closest('#lista .card'); if (!c) return;
+    const cards = [...lista.querySelectorAll('.card')];
+    const k = cards.indexOf(c); if (k < 0) return;
+    // marca tudo entre o primeiro e o que está embaixo do dedo (voltar o dedo desmarca o que passou)
+    const novo = new Set(varre.base);
+    const a = Math.min(k, varre.ini), b = Math.max(k, varre.ini);
+    for (let i = a; i <= b; i++) novo.add(cards[i].dataset.id);
+    selIds = novo; atualizarBarSel();
+  }
+  function rolarNaBorda() {
+    clearInterval(rolaTimer); rolaTimer = null;
+    if (!varre) return;
+    const r = lista.getBoundingClientRect(), borda = 56;
+    const v = varre.y < r.top + borda ? -1 : varre.y > r.bottom - borda ? 1 : 0;
+    if (!v) return;
+    rolaTimer = setInterval(() => {
+      if (!varre) { clearInterval(rolaTimer); rolaTimer = null; return; }
+      lista.scrollTop += v * 14; varrer();
+    }, 30);
+  }
+  const fimToque = e => {
+    if (toque && e.pointerId === toque.id) { clearTimeout(toque.timer); toque = null; }
+    if (varre && e.pointerId === varre.id) { varre = null; clearInterval(rolaTimer); rolaTimer = null; setTimeout(() => { engolirClique = false; }, 350); }
+  };
+  lista.addEventListener('pointerup', fimToque); lista.addEventListener('pointercancel', fimToque);
+  lista.addEventListener('contextmenu', e => { if (e.target.closest('.card')) e.preventDefault(); });
 
   // ---------------- fixados (alfinete) ----------------
   // um número "pin" no próprio cálculo: maior = mais em cima. Como é o mesmo cálculo,
@@ -201,7 +318,8 @@
     const nFix = comPino ? l.filter(fixado).length : 0;
     const card = x => {
       const tit = x.kind === 'saved' ? x.name : x.expr, fx = comPino && fixado(x);
-      return '<div class="card' + (fx ? ' fixo' : '') + '" data-id="' + esc(x.id) + '">' +
+      const marcado = selIds && selIds.has(x.id);
+      return '<div class="card' + (fx ? ' fixo' : '') + (marcado ? ' sel' : '') + '" data-id="' + esc(x.id) + '">' +
         (fx && nFix > 1 ? '<span class="alca" data-alca="' + esc(x.id) + '" aria-label="Arrastar para mudar a posição" title="Arraste para mudar a posição">' + ICON_ALCA + '</span>' : '') +
         '<div class="info">' +
         '<div class="tit">' + esc(tit) + '</div>' +
@@ -210,7 +328,8 @@
         '<div class="data">' + (x.kind === 'saved' ? '<span class="tag">salvo</span>' : '') + esc(dataTxt(x.date)) + '</div>' +
         '</div>' +
         (comPino ? '<button class="pino' + (fx ? ' on' : '') + '" data-pin="' + esc(x.id) + '" aria-label="' + (fx ? 'Desafixar' : 'Fixar no topo') + '" title="' + (fx ? 'Desafixar' : 'Fixar no topo') + '">' + ICON_PIN + '</button>' : '') +
-        '<button class="estrela' + (x.fav ? ' on' : '') + '" data-fav="' + esc(x.id) + '" aria-label="Favoritar">' + ICON_STAR + '</button></div>';
+        '<button class="estrela' + (x.fav ? ' on' : '') + '" data-fav="' + esc(x.id) + '" aria-label="Favoritar">' + ICON_STAR + '</button>' +
+        '<span class="marca" aria-hidden="true">' + ICON_CHECK + '</span></div>';
     };
     let html = '';
     if (nFix) {
@@ -222,6 +341,8 @@
     lista.innerHTML = html;
   }
   lista.addEventListener('click', e => {
+    if (engolirClique) { engolirClique = false; return; }
+    if (selIds) { const c = e.target.closest('.card'); if (c) alternarSel(c.dataset.id); return; } // no modo de seleção, tocar marca/desmarca
     if (arrastou) { arrastou = false; return; }
     if (e.target.closest('[data-alca]')) return;
     const pn = e.target.closest('[data-pin]');
@@ -344,10 +465,25 @@
     if (!x) return;
     const titulo = (x.title || '').trim(), nota = (x.note || '').trim();
     const cnv = A.renderImage(x.tree, { title: titulo, note: nota, res: x.res, date: x.date ? dataTxt(x.date) : dataTxt(new Date().toISOString()) });
+    const texto = [titulo, (x.expr + ' ' + (x.res || '')).trim(), nota, '— MathTouch'].filter(Boolean).join('\n\n');
+    return enviarImagem(cnv, titulo, texto);
+  }
+  // vários cálculos: uma folha só, empilhada, e todos no mesmo texto
+  async function compartilharVarios(l) {
+    if (!l || !l.length) return false;
+    if (l.length === 1) return compartilhar(l[0]);
+    const titulo = l.length + ' cálculos';
+    let cnv;
+    try { cnv = A.renderImages(l, { title: titulo, date: dataTxt(new Date().toISOString()) }); }
+    catch (e) { aviso('Não foi possível montar a imagem.', 'err'); return false; }
+    const blocos = l.map(x => [(x.title || '').trim(), (x.expr + ' ' + (x.res || '')).trim(), (x.note || '').trim()].filter(Boolean).join('\n'));
+    const texto = blocos.join('\n\n') + '\n\n— MathTouch';
+    return enviarImagem(cnv, titulo, texto);
+  }
+  async function enviarImagem(cnv, titulo, texto) {
     const blob = await new Promise(r => cnv.toBlob(r, 'image/png'));
     const nomeArq = (titulo || 'calculo').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase().slice(0, 40) || 'calculo';
     const file = new File([blob], nomeArq + '.png', { type: 'image/png' });
-    const texto = [titulo, (x.expr + ' ' + (x.res || '')).trim(), nota, '— MathTouch'].filter(Boolean).join('\n\n');
     const dados = { files: [file], text: texto }; if (titulo) dados.title = titulo;
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share(dados); return true; }

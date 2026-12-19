@@ -181,6 +181,28 @@
   .card.arrastando { position: relative; z-index: 5; box-shadow: 0 10px 26px rgba(0,0,0,.25); opacity: .97; transition: none; }
   .fixos .card { transition: transform .15s; }
   .fixos .card.arrastando { transition: none; }
+  /* seleção de vários cálculos */
+  .hsel { display: flex; align-items: center; gap: 6px; margin: 0 12px 10px; padding: 6px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--roxo); box-shadow: var(--shadow); }
+  .hsel[hidden] { display: none; }
+  .hsel button { font: inherit; cursor: pointer; border: 0; display: flex; align-items: center; gap: 5px; }
+  .hsel svg { width: 19px; height: 19px; fill: currentColor; flex: none; }
+  .hs-x { width: 38px; height: 38px; border-radius: 10px; justify-content: center; background: transparent; color: var(--ink); }
+  .hs-n { flex: 1; min-width: 0; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hs-b { height: 38px; padding: 0 10px; border-radius: 10px; background: var(--roxo); color: #fff; font-size: 13.5px; font-weight: 600; }
+  .hs-b.perigo { background: #fdecef; color: #c62828; }
+  .hs-b.perigo.armado { background: #c62828; color: #fff; }
+  [data-theme="dark"] .hs-b.perigo { background: #4a1f27; color: #ff8a80; }
+  [data-theme="dark"] .hs-b.perigo.armado { background: #c62828; color: #fff; }
+  .card .marca { display: none; flex: none; align-self: center; width: 26px; height: 26px; margin-right: 4px; border-radius: 50%; border: 2px solid var(--card-border); place-items: center; }
+  .card .marca svg { width: 17px; height: 17px; fill: #fff; visibility: hidden; }
+  .selecionando .card { -webkit-user-select: none; user-select: none; }
+  .selecionando .card .marca { display: grid; }
+  .selecionando .card .pino, .selecionando .card .estrela, .selecionando .card .alca { display: none; }
+  .card.sel { background: #f1e8f8; border-color: var(--roxo); }
+  [data-theme="dark"] .card.sel { background: #3a2a4a; }
+  .card.sel .marca { background: var(--roxo); border-color: var(--roxo); }
+  .card.sel .marca svg { visibility: visible; }
+  .card { -webkit-touch-callout: none; }
   .secao { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin: 12px 2px 8px; }
   .secao svg { width: 16px; height: 16px; fill: var(--muted); }
   .secao small { margin-left: auto; text-transform: none; font-weight: 400; letter-spacing: 0; }
@@ -389,6 +411,12 @@
       <button data-aba="recentes" role="tab"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
       <button data-aba="salvos" role="tab"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Salvos</span></button>
       <button data-aba="favoritos" role="tab"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg><span>Favoritos</span></button>
+    </div>
+    <div class="hsel" id="hSel" hidden>
+      <button class="hs-x" id="hsX" aria-label="Cancelar seleção" title="Cancelar seleção"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
+      <span class="hs-n" id="hsN">1 selecionado</span>
+      <button class="hs-b" id="hsComp"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7c0 .3 0 .5.1.8L8.4 11.2a3 3 0 1 0 0 3.6l6.7 3.4A3 3 0 1 0 18 16z"/></svg>Compartilhar</button>
+      <button class="hs-b perigo" id="hsExc"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>Excluir</button>
     </div>
     <div class="lista" id="lista"></div>
     <div class="detalhe" id="detalhe" hidden></div>

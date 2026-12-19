@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.8.0';
+  const VERSION = '2.9.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -1503,25 +1503,28 @@
     g.font = '400 38px ' + FONT; const noteLines = info.note && info.note.trim() ? wrapText(g, info.note.trim(), inner - 80).slice(0, 14) : [];
     g.font = '700 64px ' + FONT; const resLines = wrapText(g, info.res || '', inner - 140).slice(0, 3);
     // topo roxo só com o título; meio branco de ponta a ponta; rodapé roxo com o nome do app e a data
-    const headH = temTitulo ? 70 + titleLines.length * 66 : 16;
+    const corpo = !!info.corpo; // só o miolo (sem faixa roxa e sem rodapé): usado na folha com vários cálculos
+    const headH = corpo ? (temTitulo ? 40 + titleLines.length * 66 : 0) : (temTitulo ? 70 + titleLines.length * 66 : 16);
     const mathH = m.asc + m.desc + 90;
     const capH = resLines.length ? 44 + resLines.length * 78 : 0;          // cápsula do resultado
     const cardH = mathH + (capH ? capH + 30 : 0) + (noteLines.length ? noteLines.length * 50 + 70 : 0) + 40;
-    const footH = 120;
-    const H0 = headH + cardH + 40 + footH;
+    const footH = corpo ? 0 : 120;
+    const H0 = headH + cardH + (corpo ? 0 : 40) + footH;
     c.width = W0; c.height = H0;
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W0, H0);
-    g.fillStyle = '#642A90'; g.fillRect(0, 0, W0, headH);
-    g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; g.textBaseline = 'alphabetic';
-    titleLines.forEach((l, i) => g.fillText(l, pad, 35 + 52 + i * 66));
+    if (!corpo) { g.fillStyle = '#642A90'; g.fillRect(0, 0, W0, headH); }
+    g.fillStyle = corpo ? '#642A90' : '#fff'; g.font = '700 54px ' + FONT; g.textBaseline = 'alphabetic';
+    titleLines.forEach((l, i) => g.fillText(l, pad, (corpo ? 30 : 35) + 52 + i * 66));
     // rodapé
     const fy = H0 - footH;
+    if (!corpo) {
     g.fillStyle = '#642A90'; g.fillRect(0, fy, W0, footH);
     const ly = fy + footH / 2 + 14;
     g.font = '800 42px ' + FONT; g.fillStyle = '#fff'; g.fillText('Math', pad, ly);
     const wMath = g.measureText('Math').width; g.fillStyle = '#99CC33'; g.fillText('Touch', pad + wMath, ly);
     if (info.date) { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '400 32px ' + FONT; g.textAlign = 'right'; g.fillText(info.date, W0 - pad, ly - 2); g.textAlign = 'left'; }
-    const cy0 = headH + 10;
+    }
+    const cy0 = headH + (corpo ? 0 : 10);
     const rr = (x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
     // a conta, desenhada igual na folha
     const base = cy0 + 50 + m.asc;
@@ -1550,6 +1553,36 @@
       y += 10; g.fillStyle = '#ece6f2'; g.fillRect(pad + 40, y - 20, inner - 80, 2); y += 40;
       g.fillStyle = '#4b4257'; g.font = '400 38px ' + FONT; noteLines.forEach(l => { g.fillText(l, pad + 40, y); y += 50; });
     }
+    return c;
+  }
+
+  // várias contas numa folha só, empilhadas: faixa roxa com o título, os cálculos um embaixo do outro
+  // (separados por uma linha), e o rodapé roxo com o nome do app e a data
+  function renderCalcsImage(lista, info) {
+    info = info || {};
+    const W0 = 1080, pad = 64;
+    const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+    const partes = lista.map(x => renderCalcImage(x.tree, { title: x.title, note: x.note, res: x.res, corpo: true }));
+    const headH = 70 + 66, footH = 120, sep = 50;
+    let H0 = headH + 30 + partes.reduce((a, p) => a + p.height, 0) + sep * Math.max(0, partes.length - 1) + 30 + footH;
+    // tela grande demais trava o celular: se passar do limite, a folha inteira encolhe junto
+    const MAXH = 30000, esc = H0 > MAXH ? MAXH / H0 : 1;
+    const c = document.createElement('canvas'); c.width = Math.round(W0 * esc); c.height = Math.round(H0 * esc);
+    const g = c.getContext('2d'); g.scale(esc, esc);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W0, H0);
+    g.fillStyle = '#642A90'; g.fillRect(0, 0, W0, headH);
+    g.fillStyle = '#fff'; g.font = '700 54px ' + FONT; g.textBaseline = 'alphabetic';
+    g.fillText(info.title || (lista.length + ' cálculos'), pad, 35 + 52);
+    let y = headH + 30;
+    partes.forEach((p, i) => {
+      if (i) { g.fillStyle = '#e4d9ee'; g.fillRect(pad, y + sep / 2 - 1, W0 - 2 * pad, 3); y += sep; }
+      g.drawImage(p, 0, y); y += p.height;
+    });
+    const fy = H0 - footH, ly = fy + footH / 2 + 14;
+    g.fillStyle = '#642A90'; g.fillRect(0, fy, W0, footH);
+    g.font = '800 42px ' + FONT; g.fillStyle = '#fff'; g.fillText('Math', pad, ly);
+    const wMath = g.measureText('Math').width; g.fillStyle = '#99CC33'; g.fillText('Touch', pad + wMath, ly);
+    if (info.date) { g.fillStyle = 'rgba(255,255,255,.85)'; g.font = '400 32px ' + FONT; g.textAlign = 'right'; g.fillText(info.date, W0 - pad, ly - 2); g.textAlign = 'left'; }
     return c;
   }
 
@@ -1672,6 +1705,7 @@
       afterChange(true);
     },
     renderImage: renderCalcImage,
+    renderImages: renderCalcsImage,
     // nome do cálculo salvo que está aberto na folha (aparece no topo do total)
     setTitle(nome) {
       const el = $('#cTitulo'); if (!el) return;
