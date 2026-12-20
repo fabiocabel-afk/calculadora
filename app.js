@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.9.0';
+  const VERSION = '2.10.0';
   const WAIT_MS = 500;            // espera para considerar que a pessoa terminou o símbolo
   const SETTLE_MS = 900;          // depois de uma pausa, tudo se alinha na linha
   const GRID = 28;
@@ -323,6 +323,7 @@
     let anim = false;
     for (const s of L.symbols) {
       if (s.node && (s.node._float || (drag && drag.node === s.node))) continue;
+      if (ajuste && s.node === ajuste.node && (s.bar || s.cls === '√')) { drawSymbol(s, now + 1e6, AJ_COR); continue; }
       drawSymbol(s, now); if (s.node && now - (s.node._t || 0) < 260) anim = true;
     }
     forEachNode(editor.root, n => {
@@ -342,6 +343,7 @@
       ctx.roundRect ? ctx.roundRect(g.x - 6, g.y - 6, g.w + 12, g.h + 12, 8) : ctx.rect(g.x - 6, g.y - 6, g.w + 12, g.h + 12); ctx.fill(); ctx.restore();
       drawSymbol(g, now + 1e6, '#E53935');
     }
+    if (ajusteValido()) desenharAjuste();
     if (L.seps) { ctx.save(); ctx.fillStyle = css('--ink') || '#2a2233'; ctx.globalAlpha = 0.75; L.seps.forEach(d => { ctx.beginPath(); ctx.arc(d.x, d.y, Math.max(1.4, d.r), 0, Math.PI * 2); ctx.fill(); }); ctx.restore(); }
     // seleção (modo teclado): faixa por trás dos números escolhidos; com seleção, o cursor some
     const sb = selBox();
@@ -375,6 +377,23 @@
     for (const st of pending) drawStroke(st, pc);
     if (current) drawStroke(current, pc);
     if (anim) draw();
+  }
+
+  function desenharAjuste() {
+    ctx.save();
+    const seta = (x, y, ang, k) => { ctx.beginPath(); ctx.moveTo(x + Math.cos(ang) * k, y + Math.sin(ang) * k); ctx.lineTo(x + Math.cos(ang + 2.4) * k, y + Math.sin(ang + 2.4) * k); ctx.lineTo(x + Math.cos(ang - 2.4) * k, y + Math.sin(ang - 2.4) * k); ctx.closePath(); ctx.fill(); };
+    ajPontos(ajuste.node).forEach(h => {
+      const pequena = ajuste.node.t === 'frac' && h.tipo !== 'm';
+      const ativo = ajArr && ajArr.tipo === h.tipo, r = (pequena ? (ativo ? 12 : 10.5) : (ativo ? 15 : 13)) / Z;
+      ctx.fillStyle = h.tipo === 'm' ? AJ_VERDE : AJ_ROXO;
+      ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / Z; ctx.stroke();
+      ctx.fillStyle = h.tipo === 'm' ? '#27500A' : '#fff';
+      const k = (pequena ? 3 : 3.6) / Z, o = (pequena ? 3.8 : 4.6) / Z;
+      if (h.tipo === 'v') { seta(h.x, h.y - o, -Math.PI / 2, k); seta(h.x, h.y + o, Math.PI / 2, k); }
+      else { seta(h.x - o, h.y, Math.PI, k); seta(h.x + o, h.y, 0, k); }
+    });
+    ctx.restore();
   }
 
   // ---------------- entrada por toque/caneta ----------------
@@ -425,6 +444,168 @@
     scheduleSettle();
     if (pending.length) timer = setTimeout(processPending, WAIT_MS);
   }
+
+  // ---------------- ajuste da raiz e da barra de fração ----------------
+  // segurar sobre a raiz (ou a barra): fica vermelha, vibra e aparecem bolinhas.
+  // Raiz: ponta do telhado e gancho esticam/encolhem de símbolo em símbolo; bolinha verde no telhado
+  // desliza a raiz inteira para os lados; ▲▼ no pé do gancho troca entre numerador, fração inteira e denominador.
+  // Barra: pontas esticam/encolhem (o que entra na mesma linha vai para o numerador); verde no meio desliza.
+  // Tocar fora sai. O desfazer volta tudo de uma vez (uma foto antes do primeiro ajuste).
+  let ajuste = null, ajArr = null;
+  const AJ_COR = '#E53935', AJ_ROXO = '#642A90', AJ_VERDE = '#99CC33';
+  function ajSimbolo(n) { return L.symbols.find(s => s.node === n && (n.t === 'frac' ? s.bar : s.cls === '√')); }
+  function ajFracPai(n) { const r = n.parentRow; return r && r.parent && r.parent.t === 'frac' ? r.parent : null; }
+  function ajFracUnica(n) { return n.body.items.length === 1 && n.body.items[0].t === 'frac' ? n.body.items[0] : null; }
+  function ajPontos(n) {
+    const sy = ajSimbolo(n); if (!sy) return [];
+    if (n.t === 'frac') {
+      // pontas um pouco para fora da barra (barra curta não some embaixo das bolinhas); verde embaixo do denominador
+      const y = n._barY != null ? n._barY : sy.y + 1, f = 2 / Z;
+      const db = n.den._box, yb = db ? db.y + db.h + 18 / Z : y + S;
+      return [{ tipo: 'e', x: sy.x - f, y }, { tipo: 'd', x: sy.x + sy.w + f, y }, { tipo: 'm', x: sy.x + sy.w / 2, y: yb }];
+    }
+    const u = S * 0.6, x0 = sy.x, top = sy.y, h = sy.h;
+    const pts = [{ tipo: 'e', x: x0, y: top + 0.62 * h }, { tipo: 'd', x: x0 + sy.w + 6 / Z, y: top }, { tipo: 'm', x: x0 + 0.72 * u + (sy.w - 0.72 * u) / 2, y: top - 18 / Z }];
+    if (ajFracPai(n) || ajFracUnica(n)) pts.push({ tipo: 'v', x: x0 + 0.38 * u, y: top + h });
+    return pts;
+  }
+  // distância do dedo até o traço da raiz ou da barra (para começar o ajuste segurando em cima dela)
+  function estruturaEm(p) {
+    let best = null;
+    const seg = (ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1; const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l)); return Math.hypot(p.x - ax - t * dx, p.y - ay - t * dy); };
+    for (const sy of L.symbols) {
+      const n = sy.node; if (!n) continue;
+      let d = Infinity;
+      if (sy.bar) d = seg(sy.x, n._barY, sy.x + sy.w, n._barY);
+      else if (sy.cls === '√' && n.t === 'sqrt') {
+        const u = S * 0.6, x = sy.x, y = sy.y, h = sy.h;
+        const P = [[x, y + 0.62 * h], [x + 0.12 * u, y + 0.55 * h], [x + 0.38 * u, y + h], [x + 0.72 * u, y], [x + sy.w, y]];
+        for (let i = 0; i < P.length - 1; i++) d = Math.min(d, seg(P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]));
+      } else continue;
+      if (!best || d < best.d) best = { n, d };
+    }
+    return best && best.d <= 16 / Z ? best : null;
+  }
+  function distCaixa(p, b) { return Math.hypot(Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), Math.max(b.y - p.y, 0, p.y - (b.y + b.h))); }
+  function entrarAjuste(n) {
+    ajuste = { node: n, foto: false };
+    current = null; clearTimeout(timer); clearTimeout(settleTimer);
+    try { if (navigator.vibrate) navigator.vibrate(35); } catch (_) { /* ok */ }
+    draw();
+  }
+  function sairAjuste() { if (!ajuste) return; ajuste = null; ajArr = null; draw(); }
+  function ajusteValido() { if (ajuste && !(ajuste.node.parentRow && editor.contains(ajuste.node.parentRow))) ajuste = null; return !!ajuste; }
+  // ---- operações na árvore (cada uma devolve true se mudou algo) ----
+  function tirar(it) { const r = it.parentRow; const i = r.items.indexOf(it); r.items.splice(i, 1); return i; }
+  function por(it, row, idx) { row.items.splice(idx, 0, it); it.parentRow = row; }
+  function linhaMaisLonge(n, lado) { // linha da fração (num/den) que vai mais longe para aquele lado; empate: numerador
+    const ok = r => r.items.length > 1;
+    const borda = r => { const it = r.items[lado === 'd' ? r.items.length - 1 : 0]; const b = it && it._box; return b ? (lado === 'd' ? b.x + b.w : -b.x) : -Infinity; };
+    const c = [n.num, n.den].filter(ok); if (!c.length) return null;
+    return c.length === 2 ? (borda(n.den) > borda(n.num) + 1 ? n.den : n.num) : c[0];
+  }
+  function ajOp(n, op) {
+    const R = n.parentRow, i = R.items.indexOf(n);
+    const dentro = n.t === 'frac' ? n.num : n.body;
+    if (op === 'd+') { const nx = R.items[i + 1]; if (!nx) return false; tirar(nx); por(nx, dentro, dentro.items.length); return true; }
+    if (op === 'e+') { const pv = R.items[i - 1]; if (!pv) return false; tirar(pv); por(pv, dentro, 0); return true; }
+    if (op === 'd-') {
+      const row = n.t === 'frac' ? linhaMaisLonge(n, 'd') : (n.body.items.length > 1 ? n.body : null); if (!row) return false;
+      const it = row.items[row.items.length - 1]; tirar(it); por(it, R, R.items.indexOf(n) + 1); return true;
+    }
+    if (op === 'e-') {
+      const row = n.t === 'frac' ? linhaMaisLonge(n, 'e') : (n.body.items.length > 1 ? n.body : null); if (!row) return false;
+      const it = row.items[0]; tirar(it); por(it, R, R.items.indexOf(n)); return true;
+    }
+    if (op === 'm+') { // desliza para a direita: entra o próximo, sai o primeiro
+      if (!R.items[i + 1]) return false;
+      ajOp(n, 'd+');
+      if (n.t === 'frac' && n.num.items.length > 1) { const it = n.num.items[0]; tirar(it); por(it, R, R.items.indexOf(n)); }
+      else ajOp(n, 'e-');
+      return true;
+    }
+    if (op === 'm-') {
+      if (!R.items[i - 1]) return false;
+      ajOp(n, 'e+');
+      if (n.t === 'frac' && n.num.items.length > 1) { const it = n.num.items[n.num.items.length - 1]; tirar(it); por(it, R, R.items.indexOf(n) + 1); }
+      else ajOp(n, 'd-');
+      return true;
+    }
+    if (op === 'v+' || op === 'v-') { // só a raiz: v+ = para baixo, v- = para cima
+      const F = ajFracPai(n);
+      if (F) {
+        const emCima = n.parentRow === F.num;
+        if ((op === 'v+') !== emCima) return false; // no numerador só desce; no denominador só sobe
+        const row = n.parentRow, k = row.items.indexOf(n);
+        row.items.splice(k, 1, ...n.body.items); n.body.items.forEach(it => { it.parentRow = row; });
+        const FR = F.parentRow, j = FR.items.indexOf(F);
+        n.body.items = [F]; F.parentRow = n.body; FR.items[j] = n; n.parentRow = FR;
+        return true;
+      }
+      const G = ajFracUnica(n);
+      if (G) {
+        const row = op === 'v-' ? G.num : G.den;
+        const R2 = n.parentRow, j = R2.items.indexOf(n);
+        n.body.items = row.items; n.body.items.forEach(it => { it.parentRow = n.body; });
+        row.items = [n]; n.parentRow = row;
+        R2.items[j] = G; G.parentRow = R2;
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+  function ajAplicar(op) {
+    const n = ajuste.node;
+    const antes = JSON.stringify(editor.toJSON());
+    if (!ajuste.foto) undoStack.push(antes); // uma foto só por ajuste
+    const mudou = ajOp(n, op);
+    if (!mudou) { if (!ajuste.foto) undoStack.pop(); return false; }
+    ajuste.foto = true;
+    CalcEditor.link(editor.root, null);
+    editor.setCursorIn(editor.root);
+    editor.cleanup();
+    afterChange(false);
+    return true;
+  }
+  function ajAlcaEm(p) {
+    let best = null;
+    for (const h of ajPontos(ajuste.node)) { const d = Math.hypot(p.x - h.x, p.y - h.y); if (d <= 26 / Z && (!best || d < best.d)) best = { h, d }; }
+    return best && best.h;
+  }
+  function ajLargura(it) { return it && it._box ? it._box.w : S * 0.5; }
+  // arrastando uma bolinha: a cada passo compara o dedo com a posição da bolinha e anda um símbolo
+  function ajMover(p) {
+    const n = ajuste.node;
+    for (let guard = 0; guard < 30; guard++) {
+      const h = ajPontos(n).find(k => k.tipo === ajArr.tipo); if (!h) return;
+      const R = n.parentRow, i = R.items.indexOf(n), dx = p.x - h.x, dy = p.y - h.y;
+      const dentro = n.t === 'frac' ? null : n.body;
+      let op = null;
+      if (h.tipo === 'd') {
+        const nx = R.items[i + 1];
+        const ultimo = n.t === 'frac' ? (linhaMaisLonge(n, 'd') || {}).items : dentro.items;
+        if (nx && dx > ajLargura(nx) * 0.6) op = 'd+';
+        else if (ultimo && ultimo.length > 1 && dx < -ajLargura(ultimo[ultimo.length - 1]) * 0.6) op = 'd-';
+      } else if (h.tipo === 'e') {
+        const pv = R.items[i - 1];
+        const prim = n.t === 'frac' ? (linhaMaisLonge(n, 'e') || {}).items : dentro.items;
+        if (pv && dx < -ajLargura(pv) * 0.6) op = 'e+';
+        else if (prim && prim.length > 1 && dx > ajLargura(prim[0]) * 0.6) op = 'e-';
+      } else if (h.tipo === 'm') {
+        if (R.items[i + 1] && dx > ajLargura(R.items[i + 1]) * 0.6) op = 'm+';
+        else if (R.items[i - 1] && dx < -ajLargura(R.items[i - 1]) * 0.6) op = 'm-';
+      } else if (h.tipo === 'v') {
+        // conta a partir de onde o dedo começou (a bolinha muda de lugar junto com a raiz)
+        if (ajArr.y0 == null) { ajArr.y0 = p.y; ajArr.passos = 0; }
+        const alvo = Math.trunc((p.y - ajArr.y0) / (S * 0.8));
+        if (alvo > ajArr.passos) { if (ajAplicar('v+')) ajArr.passos++; else ajArr.y0 = p.y - ajArr.passos * S * 0.8; }
+        else if (alvo < ajArr.passos) { if (ajAplicar('v-')) ajArr.passos--; else ajArr.y0 = p.y - ajArr.passos * S * 0.8; }
+        return;
+      }
+      if (!op || !ajAplicar(op)) return;
+    }
+  }
   function scr(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   function ptOf(e) { const p = scr(e); return { x: p.x / Z + viewX, y: p.y / Z + viewY }; }
   function startGesture() {
@@ -449,13 +630,20 @@
     if (gestureLock) return;
     activePointer = e.pointerId;
     if (umDown(e)) return;
+    if (ajusteValido()) {
+      const h = ajAlcaEm(ptOf(e));
+      if (h) { const p0 = ptOf(e); ajArr = { id: e.pointerId, tipo: h.tipo, y0: h.tipo === 'v' ? p0.y : null, passos: 0 }; draw(); return; }
+      sairAjuste(); ajArr = { id: e.pointerId, tipo: null }; return; // tocar fora só sai do ajuste (não escreve)
+    }
     if (kbOpen) { kbDown(e); return; } // com o teclado aberto o dedo não escreve: aponta e seleciona
     document.body.classList.add('drawing');
     clearTimeout(timer); clearTimeout(settleTimer);
     current = [ptOf(e)]; current._t0 = performance.now();
     cancelLongPress();
     const hit = symbolAt(current[0]);
-    if (hit) lp = { hit, p: current[0], sx: e.clientX, sy: e.clientY, timer: setTimeout(startDrag, LONG_MS) };
+    const est = estruturaEm(current[0]);
+    if (est && (!hit || est.d < distCaixa(current[0], hit.b))) lp = { est: est.n, sx: e.clientX, sy: e.clientY, timer: setTimeout(() => { if (!lp) return; const n = lp.est; lp = null; entrarAjuste(n); }, LONG_MS) };
+    else if (hit) lp = { hit, p: current[0], sx: e.clientX, sy: e.clientY, timer: setTimeout(startDrag, LONG_MS) };
     draw();
   });
   cv.addEventListener('pointermove', e => {
@@ -469,6 +657,7 @@
       clampView(); draw(); return;
     }
     if (modoUm && e.pointerId === activePointer && umMove(e)) { e.preventDefault(); return; }
+    if (ajArr && e.pointerId === ajArr.id) { e.preventDefault(); if (ajArr.tipo && ajusteValido()) ajMover(ptOf(e)); return; }
     if (kbSel && e.pointerId === activePointer) { e.preventDefault(); kbMove(e); return; }
     if (drag && e.pointerId === activePointer) { e.preventDefault(); const p = ptOf(e); drag.x = p.x; drag.y = p.y; draw(); return; }
     if (lp && Math.hypot(e.clientX - lp.sx, e.clientY - lp.sy) > 10) cancelLongPress();
@@ -495,6 +684,8 @@
     if (e.pointerId !== activePointer) return;
     activePointer = null;
     if (umUp(e)) { draw(); return; }
+    if (ajArr && e.pointerId === ajArr.id) { ajArr = null; document.body.classList.remove('drawing'); draw(); return; }
+    if (ajuste && !current) { draw(); return; } // soltou o dedo que segurou para entrar no ajuste
     if (kbSel) { kbUp(e); return; }
     cancelLongPress();
     if (drag) { finishDrag(); return; }
@@ -1372,6 +1563,7 @@
 
   // ---------------- teclado ----------------
   function pressKey(k) {
+    sairAjuste();
     if (pending.length) { clearTimeout(timer); processPending(); }
     forEachNode(editor.root, n => { delete n._float; });
     if (k === 'clear') { sel = null; clearAll(); return; }
@@ -1726,6 +1918,8 @@
     get viewX() { return viewX; },
     get view() { return { x: viewX, y: viewY, z: Z }; },
     get dragging() { return drag ? drag.node.c : null; },
+    get ajuste() { if (!ajusteValido()) return null; const r = cv.getBoundingClientRect(); return { t: ajuste.node.t, alcas: ajPontos(ajuste.node).map(h => ({ tipo: h.tipo, x: r.left + (h.x - viewX) * Z, y: r.top + (h.y - viewY) * Z })) }; },
+    get estruturas() { const r = cv.getBoundingClientRect(); return L.symbols.filter(s => s.bar || s.cls === '√').map(s => ({ t: s.node.t, x: r.left + (s.x + (s.bar ? s.w / 2 : s.w * 0.75) - viewX) * Z, y: r.top + ((s.bar ? s.node._barY : s.y) - viewY) * Z })); },
     get retomar() { return retomar ? { expr: retomar.expr, res: retomar.res } : null; },
     get modoUm() { return modoUm ? modoUm.tipo + (modoUm.usado ? ':usado' : '') : null; },
     centerView,
