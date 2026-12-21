@@ -154,8 +154,8 @@
   .pvolta { width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: #fff; display: grid; place-items: center; cursor: pointer; }
   .pvolta svg { width: 22px; height: 22px; fill: currentColor; }
   .abas[hidden] { display: none; }
-  .abas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
-  .abas button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border-radius: 12px; border: 1.5px solid var(--card-border); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 0 6px; }
+  .abas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 12px; }
+  .abas button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 54px; font-size: 12.5px !important; border-radius: 12px; border: 1.5px solid var(--card-border); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 0 6px; }
   .abas button svg { width: 19px; height: 19px; fill: var(--roxo); flex: none; }
   [data-theme="dark"] .abas button svg { fill: #d7b8ef; }
   .abas button.on { background: var(--roxo); border-color: var(--roxo); color: #fff; }
@@ -181,6 +181,52 @@
   .card.arrastando { position: relative; z-index: 5; box-shadow: 0 10px 26px rgba(0,0,0,.25); opacity: .97; transition: none; }
   .fixos .card { transition: transform .15s; }
   .fixos .card.arrastando { transition: none; }
+  /* pastas */
+  .nova-pasta { display: flex; align-items: center; justify-content: center; gap: 6px; width: calc(100% - 24px); margin: 0 12px 10px; height: 46px; border-radius: 12px; border: 1.5px dashed var(--roxo); background: transparent; color: var(--roxo); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+  [data-theme="dark"] .nova-pasta { color: #d7b8ef; border-color: #b48bd6; }
+  .nova-pasta svg { width: 20px; height: 20px; fill: currentColor; }
+  .pcard { display: flex; align-items: center; gap: 12px; margin: 0 12px 10px; padding: 14px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--card-border); cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .pcard:active { background: #f1e8f8; }
+  [data-theme="dark"] .pcard:active { background: #3a2a4a; }
+  .pc-ic { width: 42px; height: 42px; border-radius: 12px; background: #f1e8f8; display: grid; place-items: center; flex: none; }
+  [data-theme="dark"] .pc-ic { background: #3a2a4a; }
+  .pc-ic svg { width: 24px; height: 24px; fill: var(--roxo); }
+  [data-theme="dark"] .pc-ic svg { fill: #d7b8ef; }
+  .pc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pc-nome { font-weight: 700; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-n { font-size: 13px; color: var(--muted); }
+  .pc-chev svg { width: 22px; height: 22px; fill: var(--muted); }
+  .ptopo { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px; padding: 8px 8px 8px 4px; border-radius: 14px; background: #f1e8f8; }
+  [data-theme="dark"] .ptopo { background: #3a2a4a; }
+  .ptopo button { font: inherit; cursor: pointer; border: 0; background: transparent; color: var(--roxo); }
+  [data-theme="dark"] .ptopo button { color: #d7b8ef; }
+  .pt-volta { width: 36px; height: 36px; display: grid; place-items: center; }
+  .pt-volta svg { width: 24px; height: 24px; fill: currentColor; transform: scaleX(-1); }
+  .pt-ic svg { width: 22px; height: 22px; fill: var(--roxo); display: block; }
+  [data-theme="dark"] .pt-ic svg { fill: #d7b8ef; }
+  .pt-nome { flex: 1; min-width: 0; font-weight: 700; font-size: 16px; display: flex; flex-direction: column; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pt-nome small { font-weight: 400; font-size: 12.5px; color: var(--muted); }
+  .pt-op { font-size: 14px !important; font-weight: 700; padding: 8px 10px; border-radius: 10px; }
+  .card .tag.tpasta { background: #99CC33; color: #27500A; display: inline-flex; align-items: center; gap: 3px; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  .card .tag.tpasta svg { width: 11px; height: 11px; fill: currentColor; flex: none; }
+  .pp-nova { display: flex; gap: 8px; }
+  .pp-nova input { flex: 1; min-width: 0; }
+  .pp-nova button { height: 46px; padding: 0 18px; border-radius: 12px; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+  .pp-lista { max-height: 38vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .pp-item { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; border-radius: 12px; border: 1.5px solid var(--card-border); background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left; }
+  .pp-item svg { width: 20px; height: 20px; fill: var(--roxo); flex: none; }
+  .pp-item span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-item small { color: var(--muted); font-weight: 400; }
+  .pp-item.atual { opacity: .6; cursor: default; }
+  .pp-vazio { color: var(--muted); font-size: 14px; margin: 4px 0; }
+  .pp-tirar { width: 100%; margin-top: 10px; height: 44px; border-radius: 12px; border: 1.5px solid var(--card-border); background: transparent; color: var(--rosa); font: inherit; font-weight: 700; cursor: pointer; }
+  .pp-tirar[hidden], .pp-exc[hidden], .pp-exc[hidden] + .pp-nota { display: none; }
+  .botoes.um { grid-template-columns: 1fr; }
+  .pp-exc { width: 100%; margin-top: 10px; height: 46px; border-radius: 12px; border: 0; background: #fde4ee; color: var(--rosa); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .pp-exc svg { width: 20px; height: 20px; fill: currentColor; }
+  .pp-exc.armado { background: #c62828; color: #fff; }
+  [data-theme="dark"] .pp-exc { background: #3a1a29; }
+  .pp-nota { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); text-align: center; }
   /* seleção de vários cálculos */
   .hsel { display: flex; align-items: center; gap: 6px; margin: 0 12px 10px; padding: 6px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--roxo); box-shadow: var(--shadow); }
   .hsel[hidden] { display: none; }
@@ -188,7 +234,8 @@
   .hsel svg { width: 19px; height: 19px; fill: currentColor; flex: none; }
   .hs-x { width: 38px; height: 38px; border-radius: 10px; justify-content: center; background: transparent; color: var(--ink); }
   .hs-n { flex: 1; min-width: 0; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hs-b { height: 38px; padding: 0 10px; border-radius: 10px; background: var(--roxo); color: #fff; font-size: 13.5px; font-weight: 600; }
+  .hs-b { height: 44px; padding: 0 8px; flex-direction: column; justify-content: center; gap: 1px !important; font-size: 11.5px !important; border-radius: 10px; background: var(--roxo); color: #fff; font-size: 13.5px; font-weight: 600; }
+  .hs-b.verde { background: #99CC33; color: #27500A; }
   .hs-b.perigo { background: #fdecef; color: #c62828; }
   .hs-b.perigo.armado { background: #c62828; color: #fff; }
   [data-theme="dark"] .hs-b.perigo { background: #4a1f27; color: #ff8a80; }
@@ -397,6 +444,7 @@
     <button data-m="recentes" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
     <button data-m="salvos" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Salvos</span></button>
     <button data-m="favoritos" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg><span>Favoritos</span></button>
+    <button data-m="pastas" role="menuitem"><svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg><span>Pastas</span></button>
     <hr>
     <button data-m="tema" role="menuitem"><svg class="moon-i" viewBox="0 0 24 24"><path d="M12.3 2a9.9 9.9 0 0 0 0 20c4.3 0 8-2.7 9.4-6.6A8 8 0 0 1 12.3 2z"/></svg><svg class="sun-i" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM3.5 4.9l1.4-1.4 2.1 2.1-1.4 1.4zm13.5 13.6 1.4-1.4 2.1 2.1-1.4 1.4zM1 11h3v2H1zm19 0h3v2h-3zM3.5 19.1l2.1-2.1 1.4 1.4-2.1 2.1zM17 5.6l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><span id="temaTxt">Modo escuro</span></button>
     <button data-m="milhar" role="menuitemcheckbox" aria-checked="true" id="menuMilhar"><svg viewBox="0 0 24 24"><path d="M3 17h2V7H3.5L2 8.2l.9 1.3L3 9.4V17zm5.5 0a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM14 7a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3zm1 7a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0v4zm5-7a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0v-4a3 3 0 0 0-3-3zm1 7a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0v4z"/></svg><span>Separar milhar <small class="ex">1.000</small></span><i class="chave" aria-hidden="true"></i></button>
@@ -411,11 +459,13 @@
       <button data-aba="recentes" role="tab"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg><span>Recentes</span></button>
       <button data-aba="salvos" role="tab"><svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg><span>Salvos</span></button>
       <button data-aba="favoritos" role="tab"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg><span>Favoritos</span></button>
+      <button data-aba="pastas" role="tab"><svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg><span>Pastas</span></button>
     </div>
     <div class="hsel" id="hSel" hidden>
       <button class="hs-x" id="hsX" aria-label="Cancelar seleção" title="Cancelar seleção"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button>
       <span class="hs-n" id="hsN">1 selecionado</span>
       <button class="hs-b" id="hsComp"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7c0 .3 0 .5.1.8L8.4 11.2a3 3 0 1 0 0 3.6l6.7 3.4A3 3 0 1 0 18 16z"/></svg>Compartilhar</button>
+      <button class="hs-b verde" id="hsPasta"><svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>Pasta</button>
       <button class="hs-b perigo" id="hsExc"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>Excluir</button>
     </div>
     <div class="lista" id="lista"></div>
@@ -447,6 +497,28 @@
       <label>Nome<input id="sNome" maxlength="60" autocomplete="off" placeholder="Ex.: Conta da padaria"></label>
       <label>Observação <small>(opcional — aparece ao compartilhar)</small><textarea id="sObs" maxlength="600" rows="3" placeholder="Escreva um texto sobre este cálculo"></textarea></label>
       <div class="botoes"><button id="sCancelar" class="sec">Cancelar</button><button id="sOk" class="prim">Salvar</button></div>
+    </div>
+  </div>
+  <div class="modal" id="modalPasta" hidden>
+    <div class="caixa" role="dialog" aria-labelledby="ppTit">
+      <h3 id="ppTit">Colocar na pasta</h3>
+      <p class="sconta" id="ppQtd"></p>
+      <label for="ppNome">Nova pasta</label>
+      <div class="pp-nova"><input id="ppNome" maxlength="40" autocomplete="off" placeholder="Ex.: Obra da casa"><button id="ppCriar" class="prim">Criar</button></div>
+      <label>Ou escolha uma pasta</label>
+      <div class="pp-lista" id="ppLista"></div>
+      <button class="pp-tirar" id="ppTirar" hidden>Tirar da pasta</button>
+      <div class="botoes um"><button id="ppCancelar" class="sec">Cancelar</button></div>
+    </div>
+  </div>
+  <div class="modal" id="modalNome" hidden>
+    <div class="caixa" role="dialog" aria-labelledby="pnTit">
+      <h3 id="pnTit">Nova pasta</h3>
+      <label for="pnNome">Nome da pasta</label>
+      <input id="pnNome" maxlength="40" autocomplete="off" placeholder="Ex.: Obra da casa">
+      <div class="botoes"><button id="pnCancelar" class="sec">Cancelar</button><button id="pnOk" class="prim">Criar</button></div>
+      <button class="pp-exc" id="pnExcluir" hidden><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>Excluir pasta</button>
+      <p class="pp-nota" id="pnNota">Excluir a pasta não apaga os cálculos — eles só saem dela.</p>
     </div>
   </div>
   <div class="modal" id="modalShare" hidden>

@@ -13,13 +13,18 @@
   const ICON_SAVE = '<svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>';
   const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
   const ICON_PIN = '<svg viewBox="0 0 24 24"><path d="M16 3H8v2h1v6l-3 3v2h5.2v5h1.6v-5H18v-2l-3-3V5h1V3z"/></svg>';
+  const ICON_PASTA = '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>';
+  const ICON_CHEV = '<svg viewBox="0 0 24 24"><path d="M9.3 6.7 10.7 5.3 17.4 12l-6.7 6.7-1.4-1.4 5.3-5.3z"/></svg>';
+  const ICON_MAIS = '<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>';
   const ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
   const ICON_X = '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>';
   const ICON_ALCA = '<svg viewBox="0 0 24 24"><path d="M9 6a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9 18a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm9 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"/></svg>';
   const VAZIO = {
     recentes: ['<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.5 5H11v6l5.2 3.2.8-1.3-4.5-2.7V7z"/></svg>', 'Nenhum cálculo ainda.<br>As contas que você fizer aparecem aqui sozinhas.'],
     salvos: ['<svg viewBox="0 0 24 24"><path d="M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2z"/></svg>', 'Nenhum cálculo salvo.<br>Use o menu ☰ → “Salvar cálculo” para guardar com um nome.'],
-    favoritos: [ICON_STAR, 'Nenhum favorito.<br>Toque na estrela de um cálculo para favoritar.']
+    favoritos: [ICON_STAR, 'Nenhum favorito.<br>Toque na estrela de um cálculo para favoritar.'],
+    pastas: [ICON_PASTA, 'Nenhuma pasta ainda.<br>Segure o dedo num cálculo para selecionar e toque em <b>Pasta</b> — ou crie uma pasta aqui em cima.'],
+    pasta: [ICON_PASTA, 'Esta pasta está vazia.<br>Nos Recentes ou Salvos, segure o dedo num cálculo e toque em <b>Pasta</b> para colocar aqui.']
   };
 
   // ---------------- armazenamento ----------------
@@ -43,6 +48,27 @@
       return false;
     }
   }
+  // ---------------- pastas ----------------
+  // cada cálculo fica em no máximo uma pasta (campo "pasta" no próprio cálculo);
+  // a lista de pastas (nome) fica numa chave própria
+  const KEY_PASTAS = 'calcmao.v1.pastas';
+  function lerPastas() {
+    try { const a = JSON.parse(localStorage.getItem(KEY_PASTAS) || '[]'); return Array.isArray(a) ? a.filter(p => p && p.id && typeof p.nome === 'string') : []; }
+    catch (e) { return []; }
+  }
+  let pastas = lerPastas();
+  function gravarPastas(novas) {
+    try {
+      const txt = JSON.stringify(novas);
+      localStorage.setItem(KEY_PASTAS, txt);
+      if (localStorage.getItem(KEY_PASTAS) !== txt) throw new Error('conferência falhou');
+      pastas = novas; return true;
+    } catch (e) { aviso('Não foi possível salvar a pasta. Nada do que já estava salvo foi perdido.', 'err'); return false; }
+  }
+  const pastaDe = id => pastas.find(p => p.id === id);
+  const nomePasta = x => { const p = x && x.pasta && pastaDe(x.pasta); return p ? p.nome : ''; };
+  const pastasOrdenadas = () => pastas.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base', numeric: true }));
+  const contarPasta = id => itens.filter(x => x.pasta === id).length;
   const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const dataTxt = iso => { try { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
   const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,8 +92,8 @@
       e = { id: novoId(), kind: 'recent', tree: st.tree, expr: st.expr, res: st.res, date: agora, fav: false };
       copia.push(e); atualId = e.id;
     }
-    // limita os recentes (favoritos nunca são apagados sozinhos)
-    const rec = copia.filter(x => x.kind === 'recent' && !x.fav).sort((a, b) => b.date.localeCompare(a.date));
+    // limita os recentes (favoritos e os que estão numa pasta nunca são apagados sozinhos)
+    const rec = copia.filter(x => x.kind === 'recent' && !x.fav && !(x.pasta && pastaDe(x.pasta))).sort((a, b) => b.date.localeCompare(a.date));
     const sobra = new Set(rec.slice(MAX_RECENTES).map(x => x.id));
     gravar(copia.filter(x => !sobra.has(x.id)));
     if (!$('#painel').hidden && aba === 'recentes' && !detalheId) listar();
@@ -136,32 +162,39 @@
 
   // ---------------- painel (Recentes / Salvos / Favoritos) ----------------
   const painel = $('#painel'), lista = $('#lista'), detalhe = $('#detalhe');
-  let aba = 'recentes', detalheId = null;
+  let aba = 'recentes', detalheId = null, pastaAberta = null;
   function abrirPainel(qual) {
-    aba = qual || 'recentes'; detalheId = null;
+    aba = qual || 'recentes'; detalheId = null; pastaAberta = null;
     painel.hidden = false; document.body.classList.add('painel-aberto');
     try { history.pushState({ calcPainel: 1 }, ''); } catch (_) { /* ok */ }
     listar();
   }
   function fecharPainel() {
-    painel.hidden = true; document.body.classList.remove('painel-aberto'); detalheId = null; sairSel(true);
+    painel.hidden = true; document.body.classList.remove('painel-aberto'); detalheId = null; pastaAberta = null; sairSel(true);
   }
   $('#pVoltar').addEventListener('click', () => {
     if (selIds) { sairSel(); return; }
     if (detalheId) { detalheId = null; listar(); return; }
+    if (pastaAberta) { pastaAberta = null; listar(); return; }
     if (history.state && history.state.calcPainel) history.back(); else fecharPainel();
   });
   window.addEventListener('popstate', () => {
     if (!$('#modalSalvar').hidden) { fecharSalvar(); return; }
     if (!$('#modalApp').hidden) { fecharApp(); return; }
     if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
+    const manter = () => { try { history.pushState({ calcPainel: 1 }, ''); } catch (_) { /* ok */ } };
+    if (!$('#modalPasta').hidden) { fecharEscolha(); if (!painel.hidden) manter(); return; }
+    if (!$('#modalNome').hidden) { fecharNome(); if (!painel.hidden) manter(); return; }
+    // dentro de um cálculo ou de uma pasta, o voltar do celular volta uma etapa
+    if (!painel.hidden && !selIds && detalheId) { detalheId = null; listar(); manter(); return; }
+    if (!painel.hidden && !selIds && pastaAberta) { pastaAberta = null; listar(); manter(); return; }
     // voltar do celular com cálculos selecionados: só cancela a seleção (o painel continua aberto)
     if (!painel.hidden && selIds) { sairSel(); try { history.pushState({ calcPainel: 1 }, ''); } catch (_) { /* ok */ } return; }
     if (!painel.hidden) fecharPainel();
   });
   $('#abas').addEventListener('click', e => {
     const b = e.target.closest('button[data-aba]'); if (!b) return;
-    aba = b.dataset.aba; detalheId = null; sairSel(true); listar();
+    aba = b.dataset.aba; detalheId = null; pastaAberta = null; sairSel(true); listar();
   });
 
   // ---------------- seleção de vários cálculos ----------------
@@ -199,6 +232,7 @@
     const b = $('#hsExc'); b.classList.remove('armado'); b.lastChild.textContent = 'Excluir';
   }
   $('#hsX').addEventListener('click', () => sairSel());
+  $('#hsPasta').addEventListener('click', () => { const l = selecionados(); if (l.length) escolherPasta(l.map(x => x.id)); });
   $('#hsExc').addEventListener('click', ev => {
     if (!selIds || !selIds.size) return;
     const b = ev.currentTarget, n = selIds.size;
@@ -218,6 +252,19 @@
     const ok = await compartilharVarios(l.map(paraCompartilhar));
     if (ok) { sairSel(); }
   });
+
+  // segurar uma pasta: opções (renomear / excluir)
+  let pcToque = null;
+  lista.addEventListener('pointerdown', e => {
+    const pc = e.target.closest('.pcard'); if (!pc) return;
+    const t = { id: e.pointerId, x: e.clientX, y: e.clientY, feito: false };
+    t.timer = setTimeout(() => { if (pcToque !== t) return; t.feito = true; if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {} opcoesPasta(pc.dataset.pasta); }, 500);
+    pcToque = t;
+  });
+  lista.addEventListener('pointermove', e => { if (pcToque && !pcToque.feito && e.pointerId === pcToque.id && Math.hypot(e.clientX - pcToque.x, e.clientY - pcToque.y) > 10) { clearTimeout(pcToque.timer); pcToque = null; } });
+  const fimPc = e => { if (pcToque && e.pointerId === pcToque.id) { clearTimeout(pcToque.timer); if (!pcToque.feito) pcToque = null; else setTimeout(() => { pcToque = null; }, 350); } };
+  lista.addEventListener('pointerup', fimPc); lista.addEventListener('pointercancel', fimPc);
+  lista.addEventListener('contextmenu', e => { if (e.target.closest('.pcard')) e.preventDefault(); });
 
   // segurar 0,5 s
   let toque = null, varre = null, rolaTimer = null;
@@ -282,6 +329,7 @@
   const podeFixar = x => x.kind === 'saved' || x.fav;
   const fixado = x => typeof x.pin === 'number' && podeFixar(x);
   function doAba() {
+    if (aba === 'pastas') return pastaAberta ? itens.filter(x => x.pasta === pastaAberta).sort((a, b) => b.date.localeCompare(a.date)) : [];
     const l = aba === 'recentes' ? itens.filter(x => x.kind === 'recent')
       : aba === 'salvos' ? itens.filter(x => x.kind === 'saved') : itens.filter(x => x.fav);
     const porData = (a, b) => b.date.localeCompare(a.date);
@@ -308,13 +356,35 @@
     const pinDe = {}; nova.forEach((id, i) => { pinDe[id] = nova.length - i; });
     return gravar(itens.map(i => (pinDe[i.id] != null ? Object.assign({}, i, { pin: pinDe[i.id] }) : i)));
   }
+  function cabecalhoPasta() {
+    const p = pastaDe(pastaAberta), n = contarPasta(pastaAberta);
+    return '<div class="ptopo"><button class="pt-volta" data-pvolta aria-label="Voltar para as pastas">' + ICON_CHEV + '</button>' +
+      '<span class="pt-ic">' + ICON_PASTA + '</span><span class="pt-nome">' + esc(p.nome) + '<small>' + n + (n === 1 ? ' cálculo' : ' cálculos') + '</small></span>' +
+      '<button class="pt-op" data-pop="' + esc(p.id) + '">Opções</button></div>';
+  }
+  function listarPastas() {
+    const ps = pastasOrdenadas();
+    let html = '<button class="nova-pasta" data-nova>' + ICON_MAIS + 'Nova pasta</button>';
+    if (!ps.length) html += '<div class="vazio">' + VAZIO.pastas[0] + VAZIO.pastas[1] + '</div>';
+    html += ps.map(p => {
+      const n = contarPasta(p.id);
+      return '<div class="pcard" data-pasta="' + esc(p.id) + '" role="button" tabindex="0"><span class="pc-ic">' + ICON_PASTA + '</span>' +
+        '<span class="pc-info"><span class="pc-nome">' + esc(p.nome) + '</span><span class="pc-n">' + (n ? n + (n === 1 ? ' cálculo' : ' cálculos') : 'vazia') + '</span></span>' +
+        '<span class="pc-chev">' + ICON_CHEV + '</span></div>';
+    }).join('');
+    lista.innerHTML = html;
+  }
+  function abrirPasta(id) { pastaAberta = id; detalheId = null; sairSel(true); listar(); lista.scrollTop = 0; }
   function listar() {
     detalhe.hidden = true; lista.hidden = false; $('#abas').hidden = false;
     $('#pTitulo').textContent = 'Meus cálculos';
     document.querySelectorAll('#abas button').forEach(b => b.classList.toggle('on', b.dataset.aba === aba));
+    if (aba === 'pastas' && pastaAberta && !pastaDe(pastaAberta)) pastaAberta = null;
+    if (aba === 'pastas' && !pastaAberta) { listarPastas(); return; }
     const l = doAba();
-    if (!l.length) { lista.innerHTML = '<div class="vazio">' + VAZIO[aba][0] + VAZIO[aba][1] + '</div>'; return; }
-    const comPino = aba !== 'recentes';
+    const topoPasta = aba === 'pastas' ? cabecalhoPasta() : '';
+    if (!l.length) { lista.innerHTML = topoPasta + '<div class="vazio">' + VAZIO[aba === 'pastas' ? 'pasta' : aba][0] + VAZIO[aba === 'pastas' ? 'pasta' : aba][1] + '</div>'; return; }
+    const comPino = aba === 'salvos' || aba === 'favoritos';
     const nFix = comPino ? l.filter(fixado).length : 0;
     const card = x => {
       const tit = x.kind === 'saved' ? x.name : x.expr, fx = comPino && fixado(x);
@@ -325,13 +395,13 @@
         '<div class="tit">' + esc(tit) + '</div>' +
         (x.kind === 'saved' ? '<div class="exp">' + esc(x.expr) + '</div>' : '') +
         '<div class="res">' + esc(x.res) + '</div>' +
-        '<div class="data">' + (x.kind === 'saved' ? '<span class="tag">salvo</span>' : '') + esc(dataTxt(x.date)) + '</div>' +
+        '<div class="data">' + (x.kind === 'saved' ? '<span class="tag">salvo</span>' : '') + (aba !== 'pastas' && nomePasta(x) ? '<span class="tag tpasta">' + ICON_PASTA + esc(nomePasta(x)) + '</span>' : '') + esc(dataTxt(x.date)) + '</div>' +
         '</div>' +
         (comPino ? '<button class="pino' + (fx ? ' on' : '') + '" data-pin="' + esc(x.id) + '" aria-label="' + (fx ? 'Desafixar' : 'Fixar no topo') + '" title="' + (fx ? 'Desafixar' : 'Fixar no topo') + '">' + ICON_PIN + '</button>' : '') +
         '<button class="estrela' + (x.fav ? ' on' : '') + '" data-fav="' + esc(x.id) + '" aria-label="Favoritar">' + ICON_STAR + '</button>' +
         '<span class="marca" aria-hidden="true">' + ICON_CHECK + '</span></div>';
     };
-    let html = '';
+    let html = topoPasta;
     if (nFix) {
       html += '<div class="secao">' + ICON_PIN + 'Fixados' + (nFix > 1 ? '<small>arraste ⠿ para mudar a ordem</small>' : '') + '</div>';
       html += '<div class="fixos">' + l.slice(0, nFix).map(card).join('') + '</div>';
@@ -341,6 +411,11 @@
     lista.innerHTML = html;
   }
   lista.addEventListener('click', e => {
+    if (pcToque && pcToque.feito) { pcToque = null; return; }
+    if (e.target.closest('[data-nova]')) { pedirNome('Nova pasta', '', 'Criar', nome => criarPasta(nome) && (listar(), true)); return; }
+    if (e.target.closest('[data-pvolta]')) { pastaAberta = null; sairSel(true); listar(); return; }
+    const op = e.target.closest('[data-pop]'); if (op) { opcoesPasta(op.dataset.pop); return; }
+    const pc = e.target.closest('.pcard'); if (pc) { abrirPasta(pc.dataset.pasta); return; }
     if (engolirClique) { engolirClique = false; return; }
     if (selIds) { const c = e.target.closest('.card'); if (c) alternarSel(c.dataset.id); return; } // no modo de seleção, tocar marca/desmarca
     if (arrastou) { arrastou = false; return; }
@@ -421,7 +496,7 @@
     let img = '';
     try { img = A.renderImage(x.tree, { title: x.kind === 'saved' ? x.name : 'Cálculo', note: x.note, res: x.res, date: dataTxt(x.date) }).toDataURL('image/png'); } catch (e) { img = ''; }
     detalhe.innerHTML =
-      '<div class="dmeta"><span>' + esc(dataTxt(x.date)) + (x.kind === 'saved' ? ' · salvo' : ' · recente') + '</span>' +
+      '<div class="dmeta"><span>' + esc(dataTxt(x.date)) + (x.kind === 'saved' ? ' · salvo' : ' · recente') + (nomePasta(x) ? ' · pasta ' + esc(nomePasta(x)) : '') + '</span>' +
       '<span class="dacoes">' + (podeFixar(x) ? '<button class="pino' + (fixado(x) ? ' on' : '') + '" id="dPin" aria-label="' + (fixado(x) ? 'Desafixar' : 'Fixar no topo') + '">' + ICON_PIN + '</button>' : '') +
       '<button class="estrela' + (x.fav ? ' on' : '') + '" id="dFav" aria-label="Favoritar">' + ICON_STAR + '</button></span></div>' +
       (img ? '<img class="prev" id="dPrev" alt="Imagem do cálculo" src="' + img + '">' : '') +
@@ -432,9 +507,11 @@
       '<button class="prim largo" id="dShare">' + ICON_SHARE + 'Compartilhar</button>' +
       '<button class="sec" id="dAbrir">' + ICON_OPEN + 'Abrir na folha</button>' +
       (x.kind === 'saved' ? '<button class="sec" id="dGuardar">' + ICON_SAVE + 'Salvar alterações</button>' : '<button class="sec" id="dSalvarNome">' + ICON_SAVE + 'Salvar com nome</button>') +
+      '<button class="sec largo" id="dPasta">' + ICON_PASTA + (nomePasta(x) ? 'Pasta: ' + esc(nomePasta(x)) : 'Colocar numa pasta') + '</button>' +
       '<button class="perigo largo" id="dExcluir">' + ICON_TRASH + 'Excluir</button>' +
       '</div>';
     $('#dFav').addEventListener('click', () => { favoritar(id); abrirDetalhe(id); });
+    $('#dPasta').addEventListener('click', () => { guardarEdicoes(id, true); escolherPasta([id]); });
     if ($('#dPin')) $('#dPin').addEventListener('click', () => { fixar(id); abrirDetalhe(id); });
     $('#dAbrir').addEventListener('click', () => { atualId = null; A.loadTree(x.tree); definirAberto(x.kind === 'saved' ? x.id : null); fecharPainel(); if (history.state && history.state.calcPainel) history.back(); });
     $('#dShare').addEventListener('click', () => { guardarEdicoes(id, true); compartilhar(paraCompartilhar(itens.find(i => i.id === id))); });
@@ -458,6 +535,106 @@
     if (okG && id === abertoId) definirAberto(id); // nome no topo da folha acompanha a mudança
     return okG;
   }
+
+  // ---------------- janela "Colocar na pasta" ----------------
+  let escolha = null; // ids dos cálculos que vão para a pasta
+  function escolherPasta(ids) {
+    escolha = ids.slice();
+    const n = ids.length;
+    $('#ppQtd').textContent = n === 1 ? '1 cálculo' : n + ' cálculos';
+    $('#ppNome').value = '';
+    const atuais = new Set(ids.map(id => (itens.find(i => i.id === id) || {}).pasta).filter(Boolean));
+    const unica = atuais.size === 1 && ids.every(id => (itens.find(i => i.id === id) || {}).pasta) ? [...atuais][0] : null;
+    const ps = pastasOrdenadas();
+    $('#ppLista').innerHTML = ps.length ? ps.map(p => '<button class="pp-item' + (p.id === unica ? ' atual' : '') + '" data-pp="' + esc(p.id) + '"' + (p.id === unica ? ' disabled' : '') + '>' + ICON_PASTA +
+      '<span>' + esc(p.nome) + '</span><small>' + (p.id === unica ? 'está aqui' : contarPasta(p.id) + '') + '</small></button>').join('')
+      : '<p class="pp-vazio">Você ainda não tem pastas. Dê um nome acima para criar a primeira.</p>';
+    $('#ppTirar').hidden = !atuais.size;
+    $('#ppTit').textContent = 'Colocar na pasta';
+    $('#modalPasta').hidden = false;
+  }
+  function fecharEscolha() { $('#modalPasta').hidden = true; escolha = null; }
+  function moverPara(pastaId) {
+    if (!escolha) return false;
+    const ids = new Set(escolha), n = ids.size;
+    const copia = itens.map(i => {
+      if (!ids.has(i.id)) return i;
+      const c = Object.assign({}, i);
+      if (pastaId) c.pasta = pastaId; else delete c.pasta;
+      return c;
+    });
+    if (!gravar(copia)) return false;
+    const p = pastaId && pastaDe(pastaId);
+    fecharEscolha(); sairSel(true);
+    if (detalheId) abrirDetalhe(detalheId); else listar();
+    aviso(p ? (n === 1 ? 'Cálculo colocado em ' : n + ' cálculos colocados em ') + '“' + p.nome + '”' : (n === 1 ? 'Cálculo tirado da pasta' : n + ' cálculos tirados da pasta'), 'ok');
+    return true;
+  }
+  function criarPasta(nome) {
+    nome = (nome || '').trim().replace(/\s+/g, ' ');
+    if (!nome) { aviso('Dê um nome para a pasta.', 'err'); return null; }
+    const ja = pastas.find(p => p.nome.localeCompare(nome, 'pt-BR', { sensitivity: 'base' }) === 0);
+    if (ja) return ja;
+    const p = { id: 'p' + novoId(), nome, date: new Date().toISOString() };
+    return gravarPastas(pastas.concat([p])) ? p : null;
+  }
+  $('#ppCriar').addEventListener('click', () => {
+    const nome = $('#ppNome').value.trim();
+    if (!nome) { aviso('Digite o nome da nova pasta.', 'err'); $('#ppNome').focus(); return; }
+    const p = criarPasta(nome); if (p) moverPara(p.id);
+  });
+  $('#ppNome').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#ppCriar').click(); } });
+  $('#ppLista').addEventListener('click', e => { const b = e.target.closest('[data-pp]'); if (b && !b.disabled) moverPara(b.dataset.pp); });
+  $('#ppTirar').addEventListener('click', () => moverPara(null));
+  $('#ppCancelar').addEventListener('click', fecharEscolha);
+  $('#modalPasta').addEventListener('pointerdown', e => { if (e.target.id === 'modalPasta') fecharEscolha(); });
+
+  // ---------------- janela de nome (nova pasta / renomear) e opções da pasta ----------------
+  let aoConfirmarNome = null, opPasta = null, tExcPasta = null;
+  function pedirNome(titulo, valor, botao, fn, comExcluir) {
+    aoConfirmarNome = fn;
+    $('#pnTit').textContent = titulo; $('#pnNome').value = valor || ''; $('#pnOk').textContent = botao;
+    $('#pnExcluir').hidden = !comExcluir; desarmarExcPasta();
+    $('#modalNome').hidden = false;
+    setTimeout(() => { const i = $('#pnNome'); i.focus(); i.select(); }, 60);
+  }
+  function fecharNome() { $('#modalNome').hidden = true; aoConfirmarNome = null; opPasta = null; desarmarExcPasta(); }
+  function desarmarExcPasta() { clearTimeout(tExcPasta); tExcPasta = null; const b = $('#pnExcluir'); b.classList.remove('armado'); b.lastChild.textContent = 'Excluir pasta'; }
+  $('#pnOk').addEventListener('click', () => {
+    const fn = aoConfirmarNome; if (!fn) return;
+    if (fn($('#pnNome').value)) fecharNome();
+  });
+  $('#pnNome').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pnOk').click(); } });
+  $('#pnCancelar').addEventListener('click', fecharNome);
+  $('#modalNome').addEventListener('pointerdown', e => { if (e.target.id === 'modalNome') fecharNome(); });
+  function opcoesPasta(id) {
+    const p = pastaDe(id); if (!p) return;
+    opPasta = id;
+    pedirNome('Pasta “' + p.nome + '”', p.nome, 'Renomear', nome => {
+      nome = (nome || '').trim().replace(/\s+/g, ' ');
+      if (!nome) { aviso('O nome não pode ficar vazio.', 'err'); return false; }
+      const outra = pastas.find(q => q.id !== id && q.nome.localeCompare(nome, 'pt-BR', { sensitivity: 'base' }) === 0);
+      if (outra) { aviso('Já existe uma pasta com esse nome.', 'err'); return false; }
+      if (nome === p.nome) return true;
+      if (!gravarPastas(pastas.map(q => q.id === id ? Object.assign({}, q, { nome }) : q))) return false;
+      listar(); aviso('Pasta renomeada', 'ok'); return true;
+    }, true);
+    opPasta = id;
+  }
+  $('#pnExcluir').addEventListener('click', ev => {
+    const id = opPasta, p = id && pastaDe(id); if (!p) return;
+    if (!tExcPasta) { // primeiro toque só arma
+      ev.currentTarget.classList.add('armado'); ev.currentTarget.lastChild.textContent = 'Toque de novo para excluir';
+      tExcPasta = setTimeout(desarmarExcPasta, 4000); return;
+    }
+    // os cálculos não são apagados: só saem da pasta (primeiro grava os cálculos, depois a lista de pastas)
+    const copia = itens.map(i => { if (i.pasta !== id) return i; const c = Object.assign({}, i); delete c.pasta; return c; });
+    if (!gravar(copia)) return;
+    if (!gravarPastas(pastas.filter(q => q.id !== id))) return;
+    if (pastaAberta === id) pastaAberta = null;
+    fecharNome(); listar();
+    aviso('Pasta “' + p.nome + '” excluída. Os cálculos continuam salvos.', 'ok');
+  });
 
   // ---------------- compartilhar ----------------
   // compartilha só o que foi preenchido: título e texto são opcionais
