@@ -258,7 +258,7 @@
   lista.addEventListener('pointerdown', e => {
     const pc = e.target.closest('.pcard'); if (!pc) return;
     const t = { id: e.pointerId, x: e.clientX, y: e.clientY, feito: false };
-    t.timer = setTimeout(() => { if (pcToque !== t) return; t.feito = true; if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {} opcoesPasta(pc.dataset.pasta); }, 500);
+    t.timer = setTimeout(() => { if (pcToque !== t) return; t.feito = true; limparSelecaoTexto(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {} opcoesPasta(pc.dataset.pasta); }, 500);
     pcToque = t;
   });
   lista.addEventListener('pointermove', e => { if (pcToque && !pcToque.feito && e.pointerId === pcToque.id && Math.hypot(e.clientX - pcToque.x, e.clientY - pcToque.y) > 10) { clearTimeout(pcToque.timer); pcToque = null; } });
@@ -276,7 +276,7 @@
       if (toque !== t) return;
       toque = null;
       const ja = selIds && selIds.has(c.dataset.id);
-      entrarSel(c.dataset.id);
+      entrarSel(c.dataset.id); limparSelecaoTexto();
       engolirClique = true; // o clique que vem ao soltar não desmarca
       if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {}
       const ids = [...lista.querySelectorAll('.card')].map(k => k.dataset.id);
@@ -322,6 +322,17 @@
   };
   lista.addEventListener('pointerup', fimToque); lista.addEventListener('pointercancel', fimToque);
   lista.addEventListener('contextmenu', e => { if (e.target.closest('.card')) e.preventDefault(); });
+  // garantia extra: nada de seleção de texto dentro da lista (e limpa se o navegador já marcou algo)
+  lista.addEventListener('selectstart', e => e.preventDefault());
+  // o clique que vem ao soltar o dedo depois de segurar é engolido em qualquer lugar: a barra de seleção
+  // aparece e empurra a lista, e o dedo podia cair no X (cancelava) ou, na pasta, num botão da janela
+  document.addEventListener('click', e => {
+    if (engolirClique || (pcToque && pcToque.feito)) {
+      e.preventDefault(); e.stopPropagation();
+      engolirClique = false; pcToque = null;
+    }
+  }, true);
+  const limparSelecaoTexto = () => { try { const s = window.getSelection && window.getSelection(); if (s && s.rangeCount) s.removeAllRanges(); } catch (_) { /* ok */ } };
 
   // ---------------- fixados (alfinete) ----------------
   // um número "pin" no próprio cálculo: maior = mais em cima. Como é o mesmo cálculo,

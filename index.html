@@ -249,7 +249,8 @@
   [data-theme="dark"] .card.sel { background: #3a2a4a; }
   .card.sel .marca { background: var(--roxo); border-color: var(--roxo); }
   .card.sel .marca svg { visibility: visible; }
-  .card { -webkit-touch-callout: none; }
+  /* segurar o dedo seleciona o cálculo, nunca o texto (o celular selecionava a palavra ao segurar) */
+  #lista, #lista .card, #lista .pcard, #lista .ptopo, #hSel, #abas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .secao { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin: 12px 2px 8px; }
   .secao svg { width: 16px; height: 16px; fill: var(--muted); }
   .secao small { margin-left: auto; text-transform: none; font-weight: 400; letter-spacing: 0; }
