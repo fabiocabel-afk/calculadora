@@ -206,7 +206,8 @@
   function atualizarBarSel() {
     const n = selIds ? selIds.size : 0;
     barSel.hidden = !selIds; painel.classList.toggle('selecionando', !!selIds);
-    $('#hsN').textContent = n + (n === 1 ? ' selecionado' : ' selecionados');
+    $('#hsN').textContent = String(n);
+    $('#hsX').setAttribute('aria-label', 'Cancelar seleção (' + n + (n === 1 ? ' selecionado)' : ' selecionados)'));
     desarmarExcluir();
     lista.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', !!selIds && selIds.has(c.dataset.id)));
   }
