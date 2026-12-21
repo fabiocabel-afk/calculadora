@@ -77,11 +77,27 @@
   body.has-content .tmais { display: grid; }
   .resmenu { position: fixed; z-index: 35; display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--roxo); box-shadow: 0 10px 30px rgba(40,10,60,.25); }
   .resmenu[hidden] { display: none; }
-  .rm-b { width: 96px; height: 52px; border: 0; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; background: #f1e8f8; color: var(--roxo); }
+  .rm-b { width: 84px; height: 52px; border: 0; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; background: #f1e8f8; white-space: nowrap; color: var(--roxo); }
   .rm-b svg { width: 21px; height: 21px; fill: currentColor; }
   .rm-b.verde { background: #f0f7e1; color: #4d7a12; }
+  @media (max-width: 390px) { .resmenu { gap: 4px; padding: 5px; } .rm-b { width: calc((100vw - 16px - 13px - 12px - 3px) / 4); font-size: 11px; } }
+  @media (max-width: 340px) { .rm-b { font-size: 10px; } }
   [data-theme="dark"] .rm-b { background: #34254a; color: #d7b8ef; }
   [data-theme="dark"] .rm-b.verde { background: #2a3a1a; color: #b5dd6a; }
+  .cpy-op { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .cpy-b { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 1.5px solid var(--card-border); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .cpy-b.on { border-color: var(--roxo); background: #f1e8f8; }
+  [data-theme="dark"] .cpy-b.on { background: #34254a; }
+  .cpy-b:disabled { opacity: .5; cursor: default; }
+  .cpy-chk { width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--card-border); display: grid; place-items: center; flex: none; }
+  .cpy-chk svg { width: 18px; height: 18px; fill: #fff; visibility: hidden; }
+  .cpy-b.on .cpy-chk { background: var(--roxo); border-color: var(--roxo); }
+  .cpy-b.on .cpy-chk svg { visibility: visible; }
+  .cpy-t { display: flex; flex-direction: column; min-width: 0; }
+  .cpy-t b { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .cpy-t span { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+  .cpy-prev { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--key); color: var(--ink); font: inherit; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 20px; }
+  .cpy-prev.vazio { color: var(--muted); }
   .total .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); font-weight: 600; }
   .total .expr { font-size: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; min-height: 19px; }
   .total .res { font-size: 30px; font-weight: 700; color: var(--roxo); line-height: 1.15; overflow-wrap: anywhere; min-height: 34px; }
@@ -446,6 +462,19 @@
     <button class="rm-b" id="rmSalvar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>Salvar</button>
     <button class="rm-b verde" id="rmPasta" role="menuitem"><svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>Pasta</button>
     <button class="rm-b" id="rmComp" role="menuitem"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7c0 .3 0 .5.1.8L8.4 11.2a3 3 0 1 0 0 3.6l6.7 3.4A3 3 0 1 0 18 16z"/></svg>Compartilhar</button>
+    <button class="rm-b" id="rmCopiar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>Copiar</button>
+  </div>
+  <div class="modal" id="modalCopiar" hidden>
+    <div class="caixa" role="dialog" aria-labelledby="cpyTit">
+      <h3 id="cpyTit">Copiar</h3>
+      <p class="sconta">Escolha o que vai para a área de transferência</p>
+      <div class="cpy-op">
+        <button class="cpy-b on" id="cpyConta" aria-pressed="true"><span class="cpy-chk"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span><span class="cpy-t"><b>Cálculo</b><span id="cpyContaTxt"></span></span></button>
+        <button class="cpy-b on" id="cpyRes" aria-pressed="true"><span class="cpy-chk"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span><span class="cpy-t"><b>Resultado</b><span id="cpyResTxt"></span></span></button>
+      </div>
+      <pre class="cpy-prev" id="cpyPrev"></pre>
+      <div class="botoes"><button id="cpyCancelar" class="sec">Cancelar</button><button id="cpyOk" class="prim">Copiar</button></div>
+    </div>
   </div>
 
   <main class="sheet" id="sheet">

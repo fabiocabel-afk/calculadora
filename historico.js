@@ -185,6 +185,7 @@
     if (!$('#modalApp').hidden) { fecharApp(); return; }
     if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
     const manter = () => { try { history.pushState({ calcPainel: 1 }, ''); } catch (_) { /* ok */ } };
+    if (!$('#modalCopiar').hidden) { fecharCopiar(); if (!painel.hidden) manter(); return; }
     if (!$('#modalPasta').hidden) { fecharEscolha(); if (!painel.hidden) manter(); return; }
     if (!$('#modalNome').hidden) { fecharNome(); if (!painel.hidden) manter(); return; }
     // dentro de um cálculo ou de uma pasta, o voltar do celular volta uma etapa
@@ -831,6 +832,57 @@
     if (!id) { fecharResMenu(); aviso('Termine a conta para colocar numa pasta.', 'err'); return; }
     trocarPorJanela(); escolherPasta([id]);
   });
+
+  // ---------------- copiar cálculo / resultado ----------------
+  // os dois marcados: "Cálculo: …" em cima e "Resultado: …" embaixo; só um: só aquele valor
+  let copia = null;
+  const semIgual = r => String(r || '').replace(/^\s*=\s*/, '');
+  function textoCopia() {
+    if (!copia) return '';
+    const c = $('#cpyConta').classList.contains('on'), r = $('#cpyRes').classList.contains('on');
+    if (c && r) return 'Cálculo: ' + copia.expr + '\nResultado: ' + copia.res;
+    if (c) return copia.expr;
+    if (r) return copia.res;
+    return '';
+  }
+  function atualizarCopia() {
+    const t = textoCopia(), pv = $('#cpyPrev');
+    pv.textContent = t || 'Marque o cálculo, o resultado ou os dois.';
+    pv.classList.toggle('vazio', !t);
+  }
+  function abrirCopiar() {
+    const st = A.state();
+    if (st.empty) { aviso('Escreva uma conta na folha primeiro.'); return; }
+    copia = { expr: st.expr, res: st.ok && st.res ? semIgual(st.res) : '' };
+    $('#cpyContaTxt').textContent = copia.expr;
+    $('#cpyResTxt').textContent = copia.res || '—';
+    $('#cpyConta').classList.add('on'); $('#cpyConta').setAttribute('aria-pressed', 'true');
+    const temRes = !!copia.res;
+    $('#cpyRes').classList.toggle('on', temRes); $('#cpyRes').setAttribute('aria-pressed', temRes ? 'true' : 'false'); $('#cpyRes').disabled = !temRes;
+    atualizarCopia();
+    $('#modalCopiar').hidden = false;
+  }
+  function fecharCopiar() { $('#modalCopiar').hidden = true; copia = null; }
+  ['#cpyConta', '#cpyRes'].forEach(id => $(id).addEventListener('click', e => {
+    const b = e.currentTarget; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on') ? 'true' : 'false'); atualizarCopia();
+  }));
+  async function paraAreaDeTransferencia(texto) {
+    try { await navigator.clipboard.writeText(texto); return true; } catch (_) {
+      try { const t = document.createElement('textarea'); t.value = texto; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok; } catch (_) { return false; }
+    }
+  }
+  $('#cpyOk').addEventListener('click', async () => {
+    const t = textoCopia();
+    if (!t) { aviso('Marque o cálculo, o resultado ou os dois.', 'err'); return; }
+    const c = $('#cpyConta').classList.contains('on'), r = $('#cpyRes').classList.contains('on');
+    const ok = await paraAreaDeTransferencia(t);
+    if (!ok) { aviso('Não deu para copiar neste navegador.', 'err'); return; }
+    fecharCopiar();
+    aviso(c && r ? 'Cálculo e resultado copiados' : c ? 'Cálculo copiado' : 'Resultado copiado', 'ok');
+  });
+  $('#cpyCancelar').addEventListener('click', fecharCopiar);
+  $('#modalCopiar').addEventListener('pointerdown', e => { if (e.target.id === 'modalCopiar') fecharCopiar(); });
+  $('#rmCopiar').addEventListener('click', () => { trocarPorJanela(); abrirCopiar(); });
 
   window.CalcHist = {
     onChange() { clearTimeout(tRec); tRec = setTimeout(registrarRecente, 2500); },
