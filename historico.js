@@ -179,6 +179,8 @@
     if (history.state && history.state.calcPainel) history.back(); else fecharPainel();
   });
   window.addEventListener('popstate', () => {
+    if (pularPop) { pularPop = false; return; }
+    if (!$('#resMenu').hidden) { fecharResMenu(true); return; }
     if (!$('#modalSalvar').hidden) { fecharSalvar(); return; }
     if (!$('#modalApp').hidden) { fecharApp(); return; }
     if (!$('#modalShare').hidden) { fecharCompartilhar(); return; }
@@ -785,6 +787,51 @@
   if (A.retomarPendente && A.retomarPendente()) A.setTitle(null); else definirAberto(abertoId);
 
   // ---------------- ligações com a folha ----------------
+  // ---------------- tocar no resultado: Salvar / Pasta / Compartilhar (da conta da folha) ----------------
+  const resMenu = $('#resMenu'), totalEl = $('#total');
+  let pularPop = false;
+  function abrirResMenu() {
+    const st = A.state();
+    if (st.empty) { aviso('Escreva uma conta na folha para salvar, colocar numa pasta ou compartilhar.'); return; }
+    const r = totalEl.getBoundingClientRect();
+    resMenu.hidden = false;
+    const w = resMenu.offsetWidth;
+    resMenu.style.top = Math.round(r.bottom + 6) + 'px';
+    resMenu.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))) + 'px';
+    try { history.pushState({ calcMenuRes: 1 }, ''); } catch (_) { /* ok */ } // o voltar do celular fecha o menu
+  }
+  function fecharResMenu(peloVoltar) {
+    if (resMenu.hidden) return;
+    resMenu.hidden = true;
+    if (!peloVoltar && history.state && history.state.calcMenuRes) { pularPop = true; history.back(); }
+  }
+  // fecha o menu e troca a entrada do histórico dele pela da janela que vai abrir (o voltar fecha a janela)
+  function trocarPorJanela() { resMenu.hidden = true; }
+  totalEl.addEventListener('click', () => { if (resMenu.hidden) abrirResMenu(); else fecharResMenu(); });
+  document.addEventListener('pointerdown', e => {
+    if (resMenu.hidden || resMenu.contains(e.target) || totalEl.contains(e.target)) return;
+    fecharResMenu();
+    // tocar na folha só fecha o menu: não vira um ponto na conta
+    if (e.target.closest && e.target.closest('#sheet')) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  // cálculo da folha como item: o salvo aberto (se não mudou) ou o recente da conta atual
+  function idDaFolha() {
+    const st = A.state(); if (st.empty) return null;
+    const ab = itemAberto();
+    if (ab && JSON.stringify(ab.tree) === JSON.stringify(st.tree)) return ab.id;
+    if (!st.ok) return null;
+    clearTimeout(tRec); registrarRecente();
+    const x = atualId && itens.find(i => i.id === atualId);
+    return x ? x.id : null;
+  }
+  $('#rmSalvar').addEventListener('click', () => { trocarPorJanela(); abrirSalvar(); });
+  $('#rmComp').addEventListener('click', () => { trocarPorJanela(); abrirCompartilhar(); });
+  $('#rmPasta').addEventListener('click', () => {
+    const id = idDaFolha();
+    if (!id) { fecharResMenu(); aviso('Termine a conta para colocar numa pasta.', 'err'); return; }
+    trocarPorJanela(); escolherPasta([id]);
+  });
+
   window.CalcHist = {
     onChange() { clearTimeout(tRec); tRec = setTimeout(registrarRecente, 2500); },
     onClear() { clearTimeout(tRec); registrarRecente(); atualId = null; definirAberto(null); },

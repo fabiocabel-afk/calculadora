@@ -69,6 +69,19 @@
   .upd b { font-weight: 700; }
   .total { margin: 10px 12px 8px; padding: 10px 14px 10px 16px; background: var(--card); border: 1px solid var(--card-border); border-left: 5px solid var(--roxo); border-radius: 14px; box-shadow: var(--shadow); min-height: 84px; }
   [data-theme="dark"] .total { border-left-color: var(--accent); }
+  .total { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .total:active { background: #faf6fd; }
+  [data-theme="dark"] .total:active { background: #2a2233; }
+  .tmais { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; display: none; place-items: center; border-radius: 8px; }
+  .tmais svg { width: 20px; height: 20px; fill: var(--muted); }
+  body.has-content .tmais { display: grid; }
+  .resmenu { position: fixed; z-index: 35; display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--roxo); box-shadow: 0 10px 30px rgba(40,10,60,.25); }
+  .resmenu[hidden] { display: none; }
+  .rm-b { width: 96px; height: 52px; border: 0; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; background: #f1e8f8; color: var(--roxo); }
+  .rm-b svg { width: 21px; height: 21px; fill: currentColor; }
+  .rm-b.verde { background: #f0f7e1; color: #4d7a12; }
+  [data-theme="dark"] .rm-b { background: #34254a; color: #d7b8ef; }
+  [data-theme="dark"] .rm-b.verde { background: #2a3a1a; color: #b5dd6a; }
   .total .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); font-weight: 600; }
   .total .expr { font-size: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; min-height: 19px; }
   .total .res { font-size: 30px; font-weight: 700; color: var(--roxo); line-height: 1.15; overflow-wrap: anywhere; min-height: 34px; }
@@ -427,7 +440,13 @@
     <div class="expr" id="expr">Escreva ou digite uma conta na folha</div>
     <div class="res" id="res">0</div>
     <div class="sub" id="sub"></div>
+    <span class="tmais" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></span>
   </section>
+  <div class="resmenu" id="resMenu" hidden role="menu" aria-label="Opções do cálculo">
+    <button class="rm-b" id="rmSalvar" role="menuitem"><svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/></svg>Salvar</button>
+    <button class="rm-b verde" id="rmPasta" role="menuitem"><svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>Pasta</button>
+    <button class="rm-b" id="rmComp" role="menuitem"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2.4 1.2l-6.7-3.4a3 3 0 0 0 0-1.6l6.7-3.4A3 3 0 1 0 15 7c0 .3 0 .5.1.8L8.4 11.2a3 3 0 1 0 0 3.6l6.7 3.4A3 3 0 1 0 18 16z"/></svg>Compartilhar</button>
+  </div>
 
   <main class="sheet" id="sheet">
     <canvas id="cv"></canvas>
